@@ -21,7 +21,7 @@ jobs:
       matrix:
         abi: ["10.10", "10.11", "12"]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Test
         run: docker build --progress=plain --target test-${{ matrix.abi }} .
 
@@ -30,7 +30,7 @@ jobs:
     needs: test
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build ZIPs
         run: |
           docker build --progress=plain --target package --build-arg SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) -o dist .
@@ -57,7 +57,7 @@ jobs:
           - { image: "jellyfin/jellyfin:12.0", abi: "12" }
           - { image: "jellyfin/jellyfin:latest", abi: "12" }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v4
         with:
           name: dist
