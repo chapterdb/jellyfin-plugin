@@ -159,6 +159,49 @@ public sealed class RunTests
     }
 
     [Fact]
+    public async Task AFailedSegmentRefreshStaysPendingForTheNextRun()
+    {
+        using var run = new LibraryRun(1);
+        run.Respond = (_, _) => ExactMatch;
+        await run.RunAsync();
+        File.AppendAllText(run.Items[0].Path!, "replaced");
+        run.Respond = (_, _) => NotFound;
+        run.RefreshFails = true;
+        run.Now += TimeSpan.FromDays(1);
+        run.Refreshed.Clear();
+        await run.RunAsync();
+        Assert.Single(run.Refreshed);
+        Assert.True(PluginState.Load(run.Folder).Files.Single().Value.ReplacedWithSegments);
+
+        run.RefreshFails = false;
+        run.Refreshed.Clear();
+        run.Now += TimeSpan.FromDays(1);
+        await run.RunAsync(); // no lookup is due, but the pending refresh runs
+        Assert.Single(run.Refreshed);
+        Assert.False(PluginState.Load(run.Folder).Files.Single().Value.ReplacedWithSegments);
+    }
+
+    [Fact]
+    public async Task ScatteredFailuresBetweenFinishedItemsDoNotStopTheRun()
+    {
+        using var run = new LibraryRun(24);
+        run.Respond = (_, _) => ExactMatch;
+        await run.RunAsync();
+        // Every other file is replaced and then fails for a non-lookup reason; the files between them are
+        // finished and make no request, which must still count as items that worked.
+        for (int i = 0; i < 24; i += 2)
+        {
+            File.AppendAllText(run.Items[i].Path!, "replaced");
+        }
+
+        run.Respond = (_, _) => throw new InvalidOperationException("synthetic Jellyfin failure");
+        run.Now += TimeSpan.FromDays(1);
+        await run.RunAsync();
+        Assert.Equal("completed", run.Status.Outcome);
+        Assert.Equal(12, run.Status.Counts["failed"]);
+    }
+
+    [Fact]
     public async Task AFailureOnEveryItemStopsTheRun()
     {
         using var run = new LibraryRun(12);
@@ -230,8 +273,15 @@ public sealed class RunTests
             var access = new JellyfinAccess(new Library(Items), new object(), new JellyfinAccessTests.ChapterManager(Chapters));
             _sync = new ChapterSync(access, new FixedClientFactory(_http), NullLogger.Instance, () => 30, () => "Chapter {0}",
                 (_, _) => Task.FromResult(new MediaInfo { Chapters = [], MediaStreams = [new MediaStream { Type = MediaStreamType.Video }] }),
-                () => Now);
+                () => Now, (item, _) =>
+                {
+                    Refreshed.Add(item.Id);
+                    return RefreshFails ? throw new InvalidOperationException("synthetic refresh failure") : Task.CompletedTask;
+                });
         }
+
+        public List<Guid> Refreshed { get; } = [];
+        public bool RefreshFails { get; set; }
 
         public string Folder { get; } = Path.Combine(Path.GetTempPath(), "chapterdb-run-test-" + Guid.NewGuid());
         public List<BaseItem> Items { get; } = [];

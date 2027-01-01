@@ -52,7 +52,7 @@ public sealed partial class ChapterSync
                 state.Save();
                 // Accept and undo change which skip buttons apply; the segment provider reads state.json,
                 // so Jellyfin's stored segments are refreshed after it is saved (as after a library run).
-                await RefreshChangedSegmentsAsync(CancellationToken.None).ConfigureAwait(false);
+                await RefreshAndClearAsync(state, CancellationToken.None).ConfigureAwait(false);
             }
 
             return result;

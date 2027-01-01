@@ -170,7 +170,8 @@ public sealed partial class ChapterSync
         bool lookups = config.EnrichLibrary, sharing = config.ShareChapters;
         bool markers = lookups && config.SkipMarkersForOwnChapters;
         var ownChapters = new List<BaseItem>();
-        int failuresInARow = 0;
+        int failuresInARow = 0; // lookups that failed with no successful request between them
+        int itemFailuresInARow = 0; // items that failed for another reason with no successful item between them
         bool sawEverything = true;
         var saved = System.Diagnostics.Stopwatch.StartNew();
         status.Items = items.Count;
@@ -224,6 +225,8 @@ public sealed partial class ChapterSync
                     {
                         failuresInARow = 0;
                     }
+
+                    itemFailuresInARow = 0;
                 }
                 catch (ChapterDbException ex) when (ex is ChapterDbAuthException or ChapterDbLimitException)
                 {
@@ -279,15 +282,16 @@ public sealed partial class ChapterSync
                     Count("failed");
                     _logger.LogWarning("ChapterDB: could not process {Name}: {Message}", item.Name, ex.Message);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException && !ct.IsCancellationRequested)
+                catch (Exception ex) when (ex is not OperationCanceledException)
                 {
+                    ct.ThrowIfCancellationRequested(); // a failure caused by stopping the task is a cancellation
                     // Anything else (a media probe or a Jellyfin call failing) costs this item, not the run;
                     // the same failure on every item still stops it.
                     Count("failed");
                     sawEverything = false;
                     _logger.LogWarning(ex, "ChapterDB: could not process {Name}", item.Name);
                     status.AddError(ex.Message);
-                    if (++failuresInARow >= MaxConsecutiveFailures)
+                    if (++itemFailuresInARow >= MaxConsecutiveFailures)
                     {
                         status.Outcome = "stopped";
                         status.Message = $"{MaxConsecutiveFailures} items in a row failed ({ex.Message}); the run stopped.";
@@ -328,21 +332,7 @@ public sealed partial class ChapterSync
 
         state.Save();
         progress.Report(100);
-        var refreshed = await RefreshChangedSegmentsAsync(ct).ConfigureAwait(false);
-        bool cleared = false;
-        foreach (var item in refreshed)
-        {
-            if (state.Files.TryGetValue(item.Id.ToString("N"), out var r) && r.ReplacedWithSegments)
-            {
-                r.ReplacedWithSegments = false;
-                cleared = true;
-            }
-        }
-
-        if (cleared)
-        {
-            state.Save();
-        }
+        await RefreshAndClearAsync(state, ct).ConfigureAwait(false);
         if (status.Outcome == "running")
         {
             status.Outcome = "completed";
@@ -523,7 +513,7 @@ public sealed partial class ChapterSync
     /// segments stored until the providers run again for the item.</summary>
     private void NoteReplacedSegments(FileRecord record, BaseItem item)
     {
-        if (record.ReplacedWithSegments && !_segmentsChanged.Contains(item))
+        if (record.ReplacedWithSegments && !_segmentsChanged.Exists(i => i.Id == item.Id))
         {
             _segmentsChanged.Add(item); // cleared after the refresh succeeds (RunLockedAsync)
         }
@@ -785,17 +775,36 @@ public sealed partial class ChapterSync
     /// <summary>Jellyfin keeps stored media segments until a provider run overwrites them, so a retracted, rejected
     /// or changed ChapterDB set must re-run the providers for that item; otherwise stale skip buttons remain.
     /// Runs after state.json is saved, because the provider reads it.</summary>
+    internal async Task RefreshAndClearAsync(PluginState state, CancellationToken ct)
+    {
+        // A replaced file's pending refresh stays in state.json until it succeeds.
+        bool cleared = false;
+        foreach (var item in await RefreshChangedSegmentsAsync(ct).ConfigureAwait(false))
+        {
+            if (state.Files.TryGetValue(item.Id.ToString("N"), out var r) && r.ReplacedWithSegments)
+            {
+                r.ReplacedWithSegments = false;
+                cleared = true;
+            }
+        }
+
+        if (cleared)
+        {
+            state.Save();
+        }
+    }
+
     private async Task<List<BaseItem>> RefreshChangedSegmentsAsync(CancellationToken ct)
     {
         var done = new List<BaseItem>();
         if (_refreshSegments is null)
         {
-            done.AddRange(_segmentsChanged.Distinct());
+            done.AddRange(_segmentsChanged.DistinctBy(i => i.Id));
             _segmentsChanged.Clear();
             return done;
         }
 
-        foreach (var item in _segmentsChanged.Distinct().ToList())
+        foreach (var item in _segmentsChanged.DistinctBy(i => i.Id).ToList())
         {
             try
             {
