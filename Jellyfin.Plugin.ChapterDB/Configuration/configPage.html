@@ -106,7 +106,7 @@
                                 <input id="SkipMarkersForOwnChapters" name="SkipMarkersForOwnChapters" type="checkbox" is="emby-checkbox" />
                                 <span>Add skip markers to files that have their own chapters</span>
                             </label>
-                            <div class="fieldDescription checkboxFieldDescription">Files with chapters of their own keep them. With this on, ChapterDB's intro, credits, recap and preview markers for that exact file are still added as Jellyfin media segments (skip buttons in clients that support them). These lookups run after all others, so they never use the allowance before files that need chapters. Files that get their chapters from ChapterDB always get its markers.</div>
+                            <div class="fieldDescription checkboxFieldDescription">Files with chapters of their own keep them. With this on, ChapterDB's intro, credits, recap and preview markers for that exact file are still added as Jellyfin media segments (skip buttons in clients that support them). <strong>This sends those files to ChapterDB</strong> (the same fingerprint, size, running time and IDs as any lookup; never file names or paths), and each file ChapterDB has markers for uses one unit of your allowance, then about one unit a month for correction checks. These lookups run after all others, so they never use the allowance before files that need chapters. On for new installations; <strong>off after updating from 0.6</strong> until you turn it on. Files that get their chapters from ChapterDB always get its markers.</div>
                         </div>
                     </div>
 

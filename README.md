@@ -28,7 +28,8 @@ already in your files so others with the same release get them.
   without your say-so unless you turn on an advanced option.
 - **Adds skip markers.** Intro, recap, credits and preview markers become Jellyfin media
   segments (Jellyfin 10.10+): for files that got ChapterDB's chapters, for files ChapterDB has
-  only markers for, and (optional, on by default) for files that keep their own chapters.
+  only markers for, and (optional: on for new installations, opt-in after updating from 0.6)
+  for files that keep their own chapters.
 - **Keeps your chapters safe.** Chapters embedded in your files, or edited by you, are
   never replaced or deleted. Everything the plugin applied can be undone from its settings
   page.
@@ -48,7 +49,7 @@ already in your files so others with the same release get them.
    with the **read** scope. Add **submit** too if you want to share chapters.
 2. In Jellyfin, open **Dashboard → Plugins → Repositories** and add a repository:
    - **Name:** `ChapterDB`
-   - **URL:** `https://raw.githubusercontent.com/OWNER/REPO/manifest/manifest.json`
+   - **URL:** `https://chapterdb.net/jellyfin/manifest.json`
 3. Install **ChapterDB** from the **Catalog** (category *Metadata*) and restart Jellyfin.
 4. Open **Dashboard → Plugins → ChapterDB**, paste your API key, click **Test connection**,
    then **Save**. (The URL is already `https://chapterdb.net`.)
@@ -113,6 +114,14 @@ The license covers this plugin's code. It does not cover the ChapterDB service o
 data, which are provided under ChapterDB's [API Terms](https://chapterdb.net/legal). ChapterDB
 is an independent project: it is not affiliated with, or endorsed by, the Jellyfin project, and
 this plugin is a third-party plugin distributed from its own repository.
+
+## Earlier releases
+
+Versions 0.1 to 0.6 were built from ChapterDB's private repository. Their complete source is
+published under the GPL in the
+[`legacy-sources` release](https://github.com/chapterdb/jellyfin-plugin/releases/tag/legacy-sources),
+verified to rebuild the exact DLLs that were served. See
+[docs/earlier-releases.md](docs/earlier-releases.md).
 
 ## Contributors
 

@@ -40,9 +40,12 @@ public sealed class FileRecord
     // The last lookup returned a chapter set (and so used a unit); drives the usage estimate.
     public bool LastLookupCharged { get; set; }
 
-    // Set when this record replaced one that had skip markers: Jellyfin still stores the old segments.
-    // Saved, and cleared only after Jellyfin's segment providers ran for the item.
-    public bool ReplacedWithSegments { get; set; }
+    // Set whenever this item's skip markers changed (or it replaced a file that had some) and Jellyfin's
+    // stored segments must be refreshed. Saved, and cleared only after Jellyfin's segment providers ran
+    // for the item, so a cancelled, failed or crashed run can't leave stale skip buttons behind.
+    // Stored under its 0.7 pre-release name.
+    [System.Text.Json.Serialization.JsonPropertyName("ReplacedWithSegments")]
+    public bool SegmentRefreshPending { get; set; }
 
     // A replacement can inherit stale Jellyfin metadata from the previous file at the same item ID.
     public string? PreviousFileChapterDigest { get; set; }
@@ -183,7 +186,7 @@ public sealed class PluginState
             PreviousFileChapterDigest = previous?.Applied?.Digest ?? previous?.PreviousFileChapterDigest,
             LegacyReplacement = previous is { AppliedFromChapterDb: true } or { LegacyReplacement: true },
             // Still pending if the file is replaced again before the last refresh succeeded.
-            ReplacedWithSegments = previous is { SkipSegments.Length: > 0 } or { ReplacedWithSegments: true },
+            SegmentRefreshPending = previous is { SkipSegments.Length: > 0 } or { SegmentRefreshPending: true },
         };
         Files[itemId] = record;
         return record;

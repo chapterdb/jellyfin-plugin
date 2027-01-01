@@ -55,15 +55,22 @@ against ChapterDB itself, use your own account and key.
 ## Releasing
 
 1. Set `<PluginVersion>` in `JellyfinTarget.props`, and move the `CHANGELOG.md` section from
-   *unreleased* to the version (`## 0.6.2`).
+   *unreleased* to the version (`## 0.7.1`).
 2. Merge to `main` with CI green.
-3. Tag and push: `git tag v0.6.2 && git push origin v0.6.2`.
+3. Tag and push: `git tag v0.7.1 && git push origin v0.7.1`.
 
 The [release workflow](../.github/workflows/release.yml) checks the tag against the version and
 changelog, runs the full CI including the real-Jellyfin load tests, and creates a GitHub
-Release with the three ZIPs, `SHA256SUMS` and `release.json`. It then updates `manifest.json`
-on the `manifest` branch, which is the repository URL users add. The manifest keeps the last
-five releases, so servers on an older Jellyfin line still find a build for them.
+Release with the three ZIPs, `SHA256SUMS`, `release.json` and `manifest-entries.json`. The
+repository URL users add is `https://chapterdb.net/jellyfin/manifest.json`, the one
+authoritative manifest: ChapterDB merges the release's entries into it, so it points at the
+GitHub release ZIPs. It keeps older releases too, so servers on an older Jellyfin line still
+find a build for them.
+
+CI builds with the .NET SDKs pinned in the [Dockerfile](../Dockerfile) and `SOURCE_DATE_EPOCH`
+set to the commit time, so `docker build --target package --build-arg SOURCE_DATE_EPOCH=$(git
+log -1 --format=%ct) -o dist .` on any machine gives byte-identical ZIPs. Check them against a
+release's `SHA256SUMS`.
 
 ZIP packaging is deterministic (fixed file times, and timestamps from the commit), so the ZIPs
 change only when the DLLs do.

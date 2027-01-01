@@ -49,7 +49,9 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>Files with their own chapters keep them; with this on, the plugin still asks
     /// ChapterDB for skip markers (intro, credits, recap, preview) of that exact file and serves them
     /// as Jellyfin media segments. Looked up after everything else in a run, so it never takes the
-    /// allowance from files that need chapters.</summary>
+    /// allowance from files that need chapters. On for new installations; an installation updated
+    /// from 0.6 or earlier starts with it off (those lookups use units 0.6 never used), until the
+    /// administrator turns it on.</summary>
     public bool SkipMarkersForOwnChapters { get; set; } = true;
 
     /// <summary>Also use pending chapter sets. On by default: most sets are still
@@ -63,8 +65,10 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>The settings version this release writes.</summary>
     public const int CurrentSettingsVersion = 2;
 
-    /// <summary>Brings an older saved configuration forward. Returns true if anything changed.</summary>
-    public bool Upgrade()
+    /// <summary>Brings an older saved configuration forward. Returns true if anything changed.
+    /// <paramref name="savedBefore"/> says whether a configuration file already existed (an update
+    /// rather than a new installation).</summary>
+    public bool Upgrade(bool savedBefore = true)
     {
         if (SettingsVersion >= CurrentSettingsVersion)
         {
@@ -82,6 +86,13 @@ public class PluginConfiguration : BasePluginConfiguration
         {
             // 0.7.0: an empty URL means the public service (the plugin did nothing without one).
             ApiUrl = DefaultApiUrl;
+        }
+
+        if (SettingsVersion < 2 && savedBefore)
+        {
+            // 0.7.0: skip-marker lookups for files with their own chapters are new API use, so an
+            // existing installation opts in; new installations have them on.
+            SkipMarkersForOwnChapters = false;
         }
 
         SettingsVersion = CurrentSettingsVersion;

@@ -2,7 +2,7 @@
 """Build the Jellyfin plugin repository manifest (the URL added under Dashboard -> Plugins -> Repositories).
 
     python scripts/manifest.py --release dist/release.json \
-        --base-url https://github.com/OWNER/REPO/releases/download/v0.7.0 \
+        --base-url https://github.com/chapterdb/jellyfin-plugin/releases/download/v0.7.0 \
         --existing manifest.json --out manifest.json
 
 Adds this release's builds to the existing manifest (newest first) and keeps older releases,
@@ -13,7 +13,7 @@ import argparse
 import json
 from pathlib import Path
 
-REPO_URL = "https://github.com/OWNER/REPO"  # replaced at release time by --repo-url
+REPO_URL = "https://github.com/chapterdb/jellyfin-plugin"  # replaced at release time by --repo-url
 
 
 def main():

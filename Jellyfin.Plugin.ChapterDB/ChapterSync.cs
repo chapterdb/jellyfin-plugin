@@ -178,147 +178,157 @@ public sealed partial class ChapterSync
 
         // Pass 1: fill and refresh chapters, share. Pass 2: skip markers for files that keep their own
         // chapters, so those lookups never use the allowance before files that need chapters.
-        for (int pass = 1; pass <= 2; pass++)
+        try
         {
-            var batch = pass == 1 ? items : ownChapters;
-            for (int i = 0; i < batch.Count; i++)
+            for (int pass = 1; pass <= 2; pass++)
             {
-                if (pass == 2 && !lookups)
+                var batch = pass == 1 ? items : ownChapters;
+                for (int i = 0; i < batch.Count; i++)
+                {
+                    if (pass == 2 && !lookups)
+                    {
+                        break;
+                    }
+
+                    ct.ThrowIfCancellationRequested();
+                    progress.Report(pass == 1
+                        ? 100.0 * i / Math.Max(1, items.Count + ownChapters.Count)
+                        : 100.0 * (items.Count + i) / Math.Max(1, items.Count + ownChapters.Count));
+                    var item = batch[i];
+                    if (string.IsNullOrEmpty(item.Path) || !File.Exists(item.Path) || item.RunTimeTicks is not > 0)
+                    {
+                        Count("no file");
+                        continue;
+                    }
+
+                    int requestsBefore = client.Requests;
+                    try
+                    {
+                        if (pass == 1)
+                        {
+                            if (await ProcessItemAsync(client, state, item, config, lookups, sharing, ct, Count).ConfigureAwait(false))
+                            {
+                                if (markers)
+                                {
+                                    ownChapters.Add(item);
+                                }
+                                else if (state.Files.TryGetValue(item.Id.ToString("N"), out var own))
+                                {
+                                    DropMarkersOnly(own, item); // the option was turned off
+                                }
+                            }
+                        }
+                        else
+                        {
+                            await MarkersForOwnChaptersAsync(client, state, item, config, ct, Count).ConfigureAwait(false);
+                        }
+
+                        if (client.Requests > requestsBefore)
+                        {
+                            failuresInARow = 0;
+                        }
+
+                        itemFailuresInARow = 0;
+                    }
+                    catch (ChapterDbException ex) when (ex is ChapterDbAuthException or ChapterDbLimitException)
+                    {
+                        // Scope failures and exhausted allowances stop only the affected operation.
+                        string scope = ex is ChapterDbAuthException auth ? auth.Scope : ((ChapterDbLimitException)ex).Scope;
+                        _logger.LogError("ChapterDB: {Message}", ex.Message);
+                        status.AddError(ex.Message);
+                        sawEverything = false;
+                        if (scope == "submit")
+                        {
+                            sharing = false;
+                        }
+                        else
+                        {
+                            lookups = false;
+                        }
+
+                        if (!lookups && !sharing)
+                        {
+                            status.Outcome = "stopped";
+                            status.Message = ex.Message;
+                            break;
+                        }
+                    }
+                    catch (ChapterDbMatchConflictException)
+                    {
+                        Count("identity conflict");
+                        _logger.LogWarning("ChapterDB: conflicting identity for {Name}", item.Name);
+                    }
+                    catch (ChapterDbConfigException)
+                    {
+                        throw; // the URL itself is wrong: every request would fail the same way
+                    }
+                    catch (Exception ex) when (IsLookupFailure(ex, ct))
+                    {
+                        // One bad answer or a network blip costs this item, not the run.
+                        Count("failed");
+                        sawEverything = false;
+                        string message = ex is TaskCanceledException ? "ChapterDB did not answer in time" : ex.Message;
+                        _logger.LogWarning("ChapterDB: could not process {Name}: {Message}", item.Name, message);
+                        status.AddError(message);
+                        if (++failuresInARow >= MaxConsecutiveFailures)
+                        {
+                            status.Outcome = "stopped";
+                            status.Message = $"ChapterDB failed {MaxConsecutiveFailures} lookups in a row ({message}); the run stopped and the next one carries on.";
+                            _logger.LogError("ChapterDB: {Message}", status.Message);
+                            break;
+                        }
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        // A local problem with this file (unreadable, moved during the run).
+                        Count("failed");
+                        _logger.LogWarning("ChapterDB: could not process {Name}: {Message}", item.Name, ex.Message);
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        ct.ThrowIfCancellationRequested(); // a failure caused by stopping the task is a cancellation
+                        // Anything else (a media probe or a Jellyfin call failing) costs this item, not the run;
+                        // the same failure on every item still stops it.
+                        Count("failed");
+                        sawEverything = false;
+                        _logger.LogWarning(ex, "ChapterDB: could not process {Name}", item.Name);
+                        status.AddError(ex.Message);
+                        if (++itemFailuresInARow >= MaxConsecutiveFailures)
+                        {
+                            status.Outcome = "stopped";
+                            status.Message = $"{MaxConsecutiveFailures} items in a row failed ({ex.Message}); the run stopped.";
+                            _logger.LogError("ChapterDB: {Message}", status.Message);
+                            break;
+                        }
+                    }
+
+                    if (saved.Elapsed > TimeSpan.FromSeconds(30))
+                    {
+                        try
+                        {
+                            state.Save();
+                        }
+                        catch (IOException ex)
+                        {
+                            _logger.LogWarning("ChapterDB: could not save state.json yet ({Message}); trying again later", ex.Message);
+                        }
+
+                        saved.Restart();
+                    }
+                }
+
+                if (status.Outcome == "stopped")
                 {
                     break;
                 }
-
-                ct.ThrowIfCancellationRequested();
-                progress.Report(pass == 1
-                    ? 100.0 * i / Math.Max(1, items.Count + ownChapters.Count)
-                    : 100.0 * (items.Count + i) / Math.Max(1, items.Count + ownChapters.Count));
-                var item = batch[i];
-                if (string.IsNullOrEmpty(item.Path) || !File.Exists(item.Path) || item.RunTimeTicks is not > 0)
-                {
-                    Count("no file");
-                    continue;
-                }
-
-                int requestsBefore = client.Requests;
-                try
-                {
-                    if (pass == 1)
-                    {
-                        if (await ProcessItemAsync(client, state, item, config, lookups, sharing, ct, Count).ConfigureAwait(false))
-                        {
-                            if (markers)
-                            {
-                                ownChapters.Add(item);
-                            }
-                            else if (state.Files.TryGetValue(item.Id.ToString("N"), out var own))
-                            {
-                                DropMarkersOnly(own, item); // the option was turned off
-                            }
-                        }
-                    }
-                    else
-                    {
-                        await MarkersForOwnChaptersAsync(client, state, item, config, ct, Count).ConfigureAwait(false);
-                    }
-
-                    if (client.Requests > requestsBefore)
-                    {
-                        failuresInARow = 0;
-                    }
-
-                    itemFailuresInARow = 0;
-                }
-                catch (ChapterDbException ex) when (ex is ChapterDbAuthException or ChapterDbLimitException)
-                {
-                    // Scope failures and exhausted allowances stop only the affected operation.
-                    string scope = ex is ChapterDbAuthException auth ? auth.Scope : ((ChapterDbLimitException)ex).Scope;
-                    _logger.LogError("ChapterDB: {Message}", ex.Message);
-                    status.AddError(ex.Message);
-                    sawEverything = false;
-                    if (scope == "submit")
-                    {
-                        sharing = false;
-                    }
-                    else
-                    {
-                        lookups = false;
-                    }
-
-                    if (!lookups && !sharing)
-                    {
-                        status.Outcome = "stopped";
-                        status.Message = ex.Message;
-                        break;
-                    }
-                }
-                catch (ChapterDbMatchConflictException)
-                {
-                    Count("identity conflict");
-                    _logger.LogWarning("ChapterDB: conflicting identity for {Name}", item.Name);
-                }
-                catch (ChapterDbConfigException)
-                {
-                    throw; // the URL itself is wrong: every request would fail the same way
-                }
-                catch (Exception ex) when (IsLookupFailure(ex, ct))
-                {
-                    // One bad answer or a network blip costs this item, not the run.
-                    Count("failed");
-                    sawEverything = false;
-                    string message = ex is TaskCanceledException ? "ChapterDB did not answer in time" : ex.Message;
-                    _logger.LogWarning("ChapterDB: could not process {Name}: {Message}", item.Name, message);
-                    status.AddError(message);
-                    if (++failuresInARow >= MaxConsecutiveFailures)
-                    {
-                        status.Outcome = "stopped";
-                        status.Message = $"ChapterDB failed {MaxConsecutiveFailures} lookups in a row ({message}); the run stopped and the next one carries on.";
-                        _logger.LogError("ChapterDB: {Message}", status.Message);
-                        break;
-                    }
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    // A local problem with this file (unreadable, moved during the run).
-                    Count("failed");
-                    _logger.LogWarning("ChapterDB: could not process {Name}: {Message}", item.Name, ex.Message);
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    ct.ThrowIfCancellationRequested(); // a failure caused by stopping the task is a cancellation
-                    // Anything else (a media probe or a Jellyfin call failing) costs this item, not the run;
-                    // the same failure on every item still stops it.
-                    Count("failed");
-                    sawEverything = false;
-                    _logger.LogWarning(ex, "ChapterDB: could not process {Name}", item.Name);
-                    status.AddError(ex.Message);
-                    if (++itemFailuresInARow >= MaxConsecutiveFailures)
-                    {
-                        status.Outcome = "stopped";
-                        status.Message = $"{MaxConsecutiveFailures} items in a row failed ({ex.Message}); the run stopped.";
-                        _logger.LogError("ChapterDB: {Message}", status.Message);
-                        break;
-                    }
-                }
-
-                if (saved.Elapsed > TimeSpan.FromSeconds(30))
-                {
-                    try
-                    {
-                        state.Save();
-                    }
-                    catch (IOException ex)
-                    {
-                        _logger.LogWarning("ChapterDB: could not save state.json yet ({Message}); trying again later", ex.Message);
-                    }
-
-                    saved.Restart();
-                }
             }
-
-            if (status.Outcome == "stopped")
-            {
-                break;
-            }
+        }
+        catch (Exception)
+        {
+            // The run ends early (cancelled, a wrong URL, or an unexpected failure): keep what it learned
+            // since the last save, so the next run doesn't look the same files up (and use units) again.
+            SaveQuietly(state);
+            throw;
         }
 
         if (sawEverything && status.Outcome != "stopped")
@@ -505,17 +515,28 @@ public sealed partial class ChapterSync
 
         if (!SameSegments(before, record.SkipSegments))
         {
-            _segmentsChanged.Add(item);
+            QueueSegmentRefresh(record, item);
         }
     }
 
-    /// <summary>A replaced file starts a new record without the old skip markers; Jellyfin still has the old
-    /// segments stored until the providers run again for the item.</summary>
+    /// <summary>Re-queues a refresh saved as pending by an earlier run (a replaced file that had skip
+    /// markers, or a change whose refresh never ran or failed).</summary>
     private void NoteReplacedSegments(FileRecord record, BaseItem item)
     {
-        if (record.ReplacedWithSegments && !_segmentsChanged.Exists(i => i.Id == item.Id))
+        if (record.SegmentRefreshPending && !_segmentsChanged.Exists(i => i.Id == item.Id))
         {
-            _segmentsChanged.Add(item); // cleared after the refresh succeeds (RunLockedAsync)
+            _segmentsChanged.Add(item); // cleared after the refresh succeeds (RefreshAndClearAsync)
+        }
+    }
+
+    /// <summary>The item's skip markers changed: Jellyfin's stored segments must be refreshed. The pending
+    /// flag is saved with the record, so the refresh survives a run that stops before it.</summary>
+    internal void QueueSegmentRefresh(FileRecord record, BaseItem item)
+    {
+        record.SegmentRefreshPending = true;
+        if (!_segmentsChanged.Exists(i => i.Id == item.Id))
+        {
+            _segmentsChanged.Add(item);
         }
     }
 
@@ -538,7 +559,7 @@ public sealed partial class ChapterSync
         record.SkipSegments = segments;
         if (!SameSegments(before, segments))
         {
-            _segmentsChanged.Add(item);
+            QueueSegmentRefresh(record, item);
         }
 
         return true;
@@ -555,7 +576,7 @@ public sealed partial class ChapterSync
         if (record.Applied is null && record.SkipSegments is { Length: > 0 })
         {
             record.SkipSegments = null;
-            _segmentsChanged.Add(item);
+            QueueSegmentRefresh(record, item);
         }
     }
 
@@ -758,7 +779,7 @@ public sealed partial class ChapterSync
 
         if (!SameSegments(segmentsBefore, record.SkipSegments))
         {
-            _segmentsChanged.Add(item);
+            QueueSegmentRefresh(record, item);
         }
 
         record.PreviousFileChapterDigest = null;
@@ -766,6 +787,18 @@ public sealed partial class ChapterSync
         if (digest != currentDigest)
         {
             state.Save();
+        }
+    }
+
+    private void SaveQuietly(PluginState state)
+    {
+        try
+        {
+            state.Save();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning("ChapterDB: could not save state.json ({Message})", ex.Message);
         }
     }
 
@@ -781,9 +814,9 @@ public sealed partial class ChapterSync
         bool cleared = false;
         foreach (var item in await RefreshChangedSegmentsAsync(ct).ConfigureAwait(false))
         {
-            if (state.Files.TryGetValue(item.Id.ToString("N"), out var r) && r.ReplacedWithSegments)
+            if (state.Files.TryGetValue(item.Id.ToString("N"), out var r) && r.SegmentRefreshPending)
             {
-                r.ReplacedWithSegments = false;
+                r.SegmentRefreshPending = false;
                 cleared = true;
             }
         }

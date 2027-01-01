@@ -11,32 +11,19 @@ permissions:
   contents: read
 
 jobs:
+  # Built and tested with the .NET SDKs pinned in the Dockerfile, so CI's ZIPs are byte-identical to a
+  # local `docker build --target package` of the same commit (SOURCE_DATE_EPOCH = commit time).
   test:
     name: Unit tests (Jellyfin ${{ matrix.abi }})
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { abi: "10.10", dotnet: "8.0.x" }
-          - { abi: "10.11", dotnet: "9.0.x" }
-          - { abi: "12", dotnet: "10.0.x" }
+        abi: ["10.10", "10.11", "12"]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: ${{ matrix.dotnet }}
       - name: Test
-        run: dotnet test Jellyfin.Plugin.ChapterDB.Tests/Jellyfin.Plugin.ChapterDB.Tests.csproj -c Release -p:JellyfinAbi=${{ matrix.abi }} --logger "trx;LogFileName=results.trx"
-      - name: Build plugin
-        run: |
-          dotnet publish Jellyfin.Plugin.ChapterDB/Jellyfin.Plugin.ChapterDB.csproj -c Release -p:JellyfinAbi=${{ matrix.abi }} -o publish
-          mkdir -p bin/${{ matrix.abi }} && cp publish/Jellyfin.Plugin.ChapterDB.dll bin/${{ matrix.abi }}/
-      - uses: actions/upload-artifact@v4
-        with:
-          name: dll-${{ matrix.abi }}
-          path: bin/${{ matrix.abi }}/Jellyfin.Plugin.ChapterDB.dll
-          if-no-files-found: error
+        run: docker build --progress=plain --target test-${{ matrix.abi }} .
 
   package:
     name: Package
@@ -44,13 +31,10 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: dll-*
       - name: Build ZIPs
         run: |
-          for abi in 10.10 10.11 12; do mkdir -p bin/$abi && mv dll-$abi/Jellyfin.Plugin.ChapterDB.dll bin/$abi/; done
-          SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) python3 scripts/package.py --bin bin --out dist
+          docker build --progress=plain --target package --build-arg SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) -o dist .
+          cat dist/SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
           name: dist

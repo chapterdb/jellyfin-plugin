@@ -15,7 +15,8 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
         : base(applicationPaths, xmlSerializer)
     {
         Instance = this;
-        if (Configuration.Upgrade())
+        bool savedBefore = File.Exists(ConfigurationFilePath); // checked before Configuration loads it
+        if (Configuration.Upgrade(savedBefore))
         {
             SaveConfiguration();
         }

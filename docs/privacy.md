@@ -27,8 +27,9 @@ server's public IP address, as with any web request. ChapterDB's traffic passes 
 
 Which files are looked up: files with no chapters or only Jellyfin's generated ones, files with
 chapters from ChapterDB (to follow corrections), and, while **Add skip markers to files that
-have their own chapters** is on (the default), files with chapters of their own, to find their
-skip markers. Turn that option off and files with their own chapters are never looked up.
+have their own chapters** is on (the default for new installations; off after updating from 0.6
+until you turn it on), files with chapters of their own, to find their skip markers. With that
+option off, files with their own chapters are never looked up.
 
 A lookup does **not** send file names, folder names, paths, the movie's or episode's title
 text, your Jellyfin user names, watch history or anything about your users or devices.

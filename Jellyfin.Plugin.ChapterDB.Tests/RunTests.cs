@@ -154,7 +154,7 @@ public sealed class RunTests
         run.Now += TimeSpan.FromDays(1);
         await run.RunAsync();
         var record = PluginState.Load(run.Folder).Files.Single().Value;
-        Assert.False(record.ReplacedWithSegments);
+        Assert.False(record.SegmentRefreshPending);
         Assert.Null(record.SkipSegments);
     }
 
@@ -171,19 +171,19 @@ public sealed class RunTests
         run.Refreshed.Clear();
         await run.RunAsync();
         Assert.Single(run.Refreshed);
-        Assert.True(PluginState.Load(run.Folder).Files.Single().Value.ReplacedWithSegments);
+        Assert.True(PluginState.Load(run.Folder).Files.Single().Value.SegmentRefreshPending);
 
         File.AppendAllText(run.Items[0].Path!, "replaced again"); // before the refresh ever worked
         run.Now += TimeSpan.FromDays(1);
         await run.RunAsync();
-        Assert.True(PluginState.Load(run.Folder).Files.Single().Value.ReplacedWithSegments);
+        Assert.True(PluginState.Load(run.Folder).Files.Single().Value.SegmentRefreshPending);
 
         run.RefreshFails = false;
         run.Refreshed.Clear();
         run.Now += TimeSpan.FromDays(1);
         await run.RunAsync(); // no lookup is due, but the pending refresh runs
         Assert.Single(run.Refreshed);
-        Assert.False(PluginState.Load(run.Folder).Files.Single().Value.ReplacedWithSegments);
+        Assert.False(PluginState.Load(run.Folder).Files.Single().Value.SegmentRefreshPending);
     }
 
     [Fact]
@@ -204,6 +204,73 @@ public sealed class RunTests
         await run.RunAsync();
         Assert.Equal("completed", run.Status.Outcome);
         Assert.Equal(12, run.Status.Counts["failed"]);
+    }
+
+    [Fact]
+    public async Task AFailureWhileTheTaskIsCancelledEndsAsACancellationAndKeepsWhatTheRunLearned()
+    {
+        using var run = new LibraryRun(3);
+        run.Respond = (item, _) =>
+        {
+            if (item == 0)
+            {
+                return NotFound;
+            }
+
+            run.Cancel.Cancel(); // the task is stopped while item 1's lookup is in flight...
+            throw new InvalidOperationException("synthetic failure caused by stopping"); // ...and it fails
+        };
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(run.RunAsync);
+
+        // Item 0's miss was saved, so the next run doesn't ask for it again (or use a unit for it).
+        var state = PluginState.Load(run.Folder);
+        Assert.True(state.Files.ContainsKey(run.Items[0].Id.ToString("N")));
+        run.Cancel = new CancellationTokenSource();
+        run.Requests.Clear();
+        run.Respond = (_, _) => NotFound;
+        await run.RunAsync();
+        Assert.DoesNotContain(run.Requests, r => r.Item == 0);
+    }
+
+    [Fact]
+    public async Task AChangedMarkerRefreshThatFailedStaysPendingAndUndoClearsIt()
+    {
+        using var run = new LibraryRun(1);
+        run.Respond = (_, _) => NamedMatch(intro: 5000);
+        await run.RunAsync();
+
+        // A correction changes the markers, but Jellyfin's segment refresh fails (or the run stops first).
+        run.Respond = (_, _) => NamedMatch(intro: 6000, revision: 3);
+        run.RefreshFails = true;
+        run.Now += TimeSpan.FromDays(40);
+        await run.RunAsync();
+        Assert.True(PluginState.Load(run.Folder).Files.Single().Value.SegmentRefreshPending);
+
+        // Undo changes the markers again; its refresh works, which also settles the pending one.
+        run.RefreshFails = false;
+        run.Refreshed.Clear();
+        Assert.StartsWith("Undone.", await run.UndoAsync(0));
+        Assert.Single(run.Refreshed);
+        var record = PluginState.Load(run.Folder).Files.Single().Value;
+        Assert.False(record.SegmentRefreshPending);
+        Assert.Null(record.SkipSegments);
+    }
+
+    [Fact]
+    public async Task APendingRefreshFromAnEarlierRunIsRetriedEvenWhenNothingChanged()
+    {
+        using var run = new LibraryRun(1);
+        run.Respond = (_, _) => ExactMatch;
+        run.RefreshFails = true; // the first refresh never reaches Jellyfin
+        await run.RunAsync();
+        Assert.True(PluginState.Load(run.Folder).Files.Single().Value.SegmentRefreshPending);
+
+        run.RefreshFails = false;
+        run.Refreshed.Clear();
+        run.Now += TimeSpan.FromDays(1); // nothing is due for a lookup
+        await run.RunAsync();
+        Assert.Single(run.Refreshed);
+        Assert.False(PluginState.Load(run.Folder).Files.Single().Value.SegmentRefreshPending);
     }
 
     [Fact]
@@ -252,6 +319,12 @@ public sealed class RunTests
     private static (HttpStatusCode, string) ExactMatch => (HttpStatusCode.OK,
         """{"match":"exact","scale":1.0,"target_compatibility":"exact","confidence":"exact","source_revision":2,"source":{"id":4},"chapter_set":{"id":77,"status":"verified"},"chapters":[{"kind":"intro","start_ms":5000,"end_ms":15000},{"kind":"credits","start_ms":80000,"end_ms":89000}]}""");
 
+    private static (HttpStatusCode, string) NamedMatch(int intro, int revision = 2) => (HttpStatusCode.OK,
+        "{\"match\":\"exact\",\"scale\":1.0,\"target_compatibility\":\"exact\",\"confidence\":\"exact\",\"source_revision\":" + revision
+        + ",\"source\":{\"id\":4},\"chapter_set\":{\"id\":78,\"status\":\"verified\"},\"chapters\":[{\"kind\":\"chapter\",\"start_ms\":0,\"name\":\"Opening\"},"
+        + "{\"kind\":\"chapter\",\"start_ms\":40000,\"name\":\"Middle\"},{\"kind\":\"intro\",\"start_ms\":" + intro + ",\"end_ms\":" + (intro + 10000)
+        + "},{\"kind\":\"credits\",\"start_ms\":80000,\"end_ms\":89000}]}");
+
     private static ChapterInfo At(long seconds, string? name) =>
         new() { StartPositionTicks = seconds * TimeSpan.TicksPerSecond, Name = name };
 
@@ -286,6 +359,9 @@ public sealed class RunTests
         }
 
         public List<Guid> Refreshed { get; } = [];
+        public CancellationTokenSource Cancel { get; set; } = new();
+
+        public Task<string> UndoAsync(int item) => _sync.UndoAsync(Folder, Items[item].Id.ToString("N"));
         public bool RefreshFails { get; set; }
 
         public string Folder { get; } = Path.Combine(Path.GetTempPath(), "chapterdb-run-test-" + Guid.NewGuid());
@@ -306,7 +382,7 @@ public sealed class RunTests
             Client = new ChapterDbClient(_http, Config.ApiUrl, Key);
             try
             {
-                await _sync.RunLockedAsync(Client, Folder, Config, Status, new Progress<double>(), CancellationToken.None);
+                await _sync.RunLockedAsync(Client, Folder, Config, Status, new Progress<double>(), Cancel.Token);
             }
             finally
             {

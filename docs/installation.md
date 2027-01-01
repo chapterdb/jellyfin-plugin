@@ -18,15 +18,16 @@ your Jellyfin version automatically.
 
 1. Open **Dashboard → Plugins → Repositories**, click **+**, and add:
    - **Repository name:** `ChapterDB`
-   - **Repository URL:** `https://raw.githubusercontent.com/OWNER/REPO/manifest/manifest.json`
+   - **Repository URL:** `https://chapterdb.net/jellyfin/manifest.json`
 2. Open **Dashboard → Plugins → Catalog**, find **ChapterDB** under *Metadata*, and click
    **Install**.
 3. **Restart Jellyfin.** The plugin is not active until the server restarts.
 4. [Configure the plugin](configuration.md): **Dashboard → Plugins → ChapterDB**.
 
-> **Already using `https://chapterdb.net/jellyfin/manifest.json`?** That repository serves the
-> same plugin (same ID, same builds). Keep only one of the two, or Jellyfin lists the plugin
-> twice in the catalog.
+> This is the only repository URL for the plugin. It lists the builds published on this
+> project's [GitHub releases](https://github.com/chapterdb/jellyfin-plugin/releases), so an
+> installation set up with an earlier version keeps updating without any change. Add it once:
+> two repositories with the same plugin would list it twice in the catalog.
 
 ## Option 2: manual install
 

@@ -11,6 +11,33 @@ public sealed class ConfigurationTests
 {
     private static readonly XmlSerializer Xml = new(typeof(PluginConfiguration));
 
+    [Fact]
+    public void SkipMarkerLookupsForOwnChaptersAreOptInAfterAnUpdateButOnForNewInstalls()
+    {
+        const string saved06 = """
+            <PluginConfiguration xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+              <ApiUrl>https://chapterdb.net</ApiUrl>
+              <ApiKey>example-key</ApiKey>
+              <SettingsVersion>1</SettingsVersion>
+            </PluginConfiguration>
+            """;
+        var updated = (PluginConfiguration)Xml.Deserialize(new StringReader(saved06))!;
+        Assert.True(updated.Upgrade(savedBefore: true));
+        Assert.False(updated.SkipMarkersForOwnChapters);
+
+        // Turned on by the administrator afterwards: saved with the new version, so it stays on.
+        updated.SkipMarkersForOwnChapters = true;
+        var xml = new StringWriter();
+        Xml.Serialize(xml, updated);
+        var reloaded = (PluginConfiguration)Xml.Deserialize(new StringReader(xml.ToString()))!;
+        Assert.False(reloaded.Upgrade(savedBefore: true));
+        Assert.True(reloaded.SkipMarkersForOwnChapters);
+
+        var fresh = new PluginConfiguration();
+        Assert.True(fresh.Upgrade(savedBefore: false));
+        Assert.True(fresh.SkipMarkersForOwnChapters);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

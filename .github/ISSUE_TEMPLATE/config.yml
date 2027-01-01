@@ -7,5 +7,5 @@ contact_links:
     url: https://chapterdb.net/legal/contact
     about: Questions about your ChapterDB account go to ChapterDB.
   - name: Security problem
-    url: https://github.com/OWNER/REPO/security/advisories/new
+    url: https://github.com/chapterdb/jellyfin-plugin/security/advisories/new
     about: Please report vulnerabilities privately.

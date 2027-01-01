@@ -241,6 +241,9 @@ def phase_upgraded_settings():
     c = jf("GET", f"/Plugins/{PLUGIN}/Configuration")
     result("settings kept after update", c.get("HasApiKey") is True and "ApiKey" not in c and c.get("IncludePending") is False
            and c.get("CorrectionCheckDays") == 30, config={k: c.get(k) for k in ("ApiUrl", "HasApiKey", "IncludePending", "CorrectionCheckDays")})
+    # New API use is opt-in for an updated installation.
+    result("skip-marker lookups for own chapters are off after the update", c.get("SkipMarkersForOwnChapters") is False,
+           value=c.get("SkipMarkersForOwnChapters"))
 
 
 def phase_legacy_config():
@@ -255,7 +258,7 @@ def phase_legacy_config():
 def phase_scenarios():
     login()
     mock("POST", "/_reset")
-    config(ApiUrl="http://mock:8080", EnrichLibrary=True, ShareChapters=False, IncludePending=True)
+    config(ApiUrl="http://mock:8080", EnrichLibrary=True, ShareChapters=False, IncludePending=True, SkipMarkersForOwnChapters=True)
     set_key(KEY)
     c = jf("GET", f"/Plugins/{PLUGIN}/Configuration")
     result("key is write-only", "ApiKey" not in c and c["HasApiKey"] is True)

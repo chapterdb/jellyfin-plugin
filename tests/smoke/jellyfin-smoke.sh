@@ -45,6 +45,8 @@ echo "plugin: $status"; [[ $status == "Active $version" ]] || fail=1
 api "/web/ConfigurationPage?name=ChapterDB" | grep -q 'ChapterDBConfigPage' && echo "settings page: ok" || { echo "settings page: missing"; fail=1; }
 api /ScheduledTasks | grep -q '"Fetch chapters from ChapterDB"' && echo "scheduled task: ok" || { echo "scheduled task: missing"; fail=1; }
 api /Plugins/108c71eb-b0db-4a22-96e5-125287d8bb3c/Configuration | grep -q '"IncludePending":true' && echo "configuration: ok" || { echo "configuration: unexpected"; fail=1; }
+# A new installation has skip markers for files with their own chapters on (an update from 0.6 has them off).
+api /Plugins/108c71eb-b0db-4a22-96e5-125287d8bb3c/Configuration | grep -q '"SkipMarkersForOwnChapters":true' && echo "new-install defaults: ok" || { echo "new-install defaults: unexpected"; fail=1; }
 [[ $(api /ChapterDB/Suggestions) == "[]" ]] && echo "suggestions API: ok" || { echo "suggestions API: failed"; fail=1; }
 # Running the task unconfigured must finish cleanly (no URL or key: it logs and returns).
 task=$(api /ScheduledTasks | $py -c 'import json,sys; print([t["Id"] for t in json.load(sys.stdin) if t["Key"]=="ChapterDBFetchChapters"][0])')

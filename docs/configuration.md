@@ -18,7 +18,7 @@ ChapterDB → Fetch chapters from ChapterDB** by hand.
 | **Allow approximate chapter matches** | On | Also ask for chapters from *other copies* of the title (same running time, or PAL speed-up). These are only offered as [suggestions](#suggestions-and-undo) unless the next option is on. |
 | **Advanced: also apply high-confidence approximate matches** | Off | Apply approximate matches automatically when ChapterDB rates them *high confidence*. In ChapterDB's tests these were right about 88% of the time, so roughly 1 in 8 may be out of sync. Matches rated *possible* are never applied automatically. |
 | **Include pending chapter sets** | On | Use chapter sets that are still collecting confirmations. Verified sets are preferred when both exist. Turn off to use only verified sets. |
-| **Add skip markers to files that have their own chapters** | On | Files with chapters of their own keep them, but still get ChapterDB's intro, credits, recap and preview markers for that exact file as media segments. See [skip markers](#skip-markers-media-segments). |
+| **Add skip markers to files that have their own chapters** | On for new installations; **off after updating from 0.6** | Files with chapters of their own keep them, but still get ChapterDB's intro, credits, recap and preview markers for that exact file as media segments. This sends those files to ChapterDB for lookup (the same data as any lookup, never names or paths), and each one ChapterDB has markers for uses a unit, then about one a month for correction checks. Installations updated from 0.6 start with it off, so the update adds no API use until you choose it. See [skip markers](#skip-markers-media-segments). |
 
 ## Status
 

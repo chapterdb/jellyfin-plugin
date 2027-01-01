@@ -1,7 +1,8 @@
 # Push a tag vX.Y.Z (matching <PluginVersion> in JellyfinTarget.props and a "## X.Y.Z" section in
 # CHANGELOG.md). CI runs in full, then this publishes a GitHub Release with one ZIP per Jellyfin
-# line and updates manifest.json on the `manifest` branch, which is the plugin repository URL:
-#   https://raw.githubusercontent.com/<owner>/<repo>/manifest/manifest.json
+# line, SHA256SUMS, release.json and manifest-entries.json: this release's entries for the plugin
+# repository manifest. The manifest users add stays https://chapterdb.net/jellyfin/manifest.json
+# (the only one, so Jellyfin never lists the plugin twice); ChapterDB merges these entries into it.
 name: Release
 
 on:
@@ -41,6 +42,11 @@ jobs:
         with:
           name: dist
           path: dist
+      - name: Manifest entries for chapterdb.net
+        run: |
+          python3 scripts/manifest.py --release dist/release.json --out dist/manifest-entries.json \
+            --base-url "https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}" \
+            --repo-url "https://github.com/${GITHUB_REPOSITORY}"
       - name: GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -56,21 +62,4 @@ jobs:
           print(); print("Install from the plugin repository (see README) or unzip the file for your Jellyfin version into `plugins/ChapterDB_<version>/` and restart.")
           PY
           gh release create "$GITHUB_REF_NAME" --title "ChapterDB for Jellyfin $version" --notes-file notes.md --verify-tag \
-            dist/chapterdb_*.zip dist/SHA256SUMS dist/release.json
-      - name: Update the repository manifest
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if git ls-remote --exit-code origin manifest >/dev/null; then
-            git fetch origin manifest && git show origin/manifest:manifest.json > existing.json
-          else
-            echo "[]" > existing.json
-          fi
-          python3 scripts/manifest.py --release dist/release.json --existing existing.json --out manifest.json \
-            --base-url "https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}" \
-            --repo-url "https://github.com/${GITHUB_REPOSITORY}"
-          git switch --orphan manifest-new
-          git rm -rfq --cached . >/dev/null 2>&1 || true
-          git add manifest.json
-          git commit -qm "Manifest for ${GITHUB_REF_NAME}"
-          git push -f origin HEAD:manifest
+            dist/chapterdb_*.zip dist/SHA256SUMS dist/release.json dist/manifest-entries.json

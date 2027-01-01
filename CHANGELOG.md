@@ -1,9 +1,12 @@
 # ChapterDB plugin changelog
 
-## 0.7.0 (unreleased; 0.7.0.10, 0.7.0.11, 0.7.0.12)
+## 0.7.0 (0.7.0.10, 0.7.0.11, 0.7.0.12)
 
-First release from the standalone public repository. Includes everything listed
-under 0.6.1, which was never published.
+First release from the standalone public repository,
+[chapterdb/jellyfin-plugin](https://github.com/chapterdb/jellyfin-plugin), under
+GPL-3.0-or-later. Includes everything listed under 0.6.1, which was never published. The
+source of every earlier release is published too (see the README). The repository URL
+`https://chapterdb.net/jellyfin/manifest.json` is unchanged.
 
 **Allowance use**
 - **Matched files are checked for corrections monthly, not daily.** New setting
@@ -33,7 +36,8 @@ under 0.6.1, which was never published.
   run stops and the next one carries on. Requests time out after 30 seconds; server
   errors are retried after 2, 4 and 8 seconds.
 - Files with chapters of their own can now get ChapterDB's skip markers (new
-  option, on by default): intro, credits, recap and preview segments for that exact
+  option: **on for new installations, off when updating from 0.6 or earlier** until you turn it
+  on, because it adds lookups that use your allowance): intro, credits, recap and preview segments for that exact
   file, without touching the chapters. These lookups run after all others. An exact
   match that has only skip markers now gives segments too (it used to count as a miss).
   **This means files with their own chapters are now looked up too** (fingerprint, size,
@@ -41,8 +45,12 @@ under 0.6.1, which was never published.
   schedule when ChapterDB has an answer, or on the miss backoff when it has none. Lookups that
   find markers use a unit; those that find nothing don't. Turn the option off to keep such
   files out of lookups entirely, as before.
-- A replaced file's old skip segments are refreshed in Jellyfin, and a failure saving the run
-  status can no longer leave the plugin "busy" until Jellyfin restarts.
+- Changed skip markers (including a replaced file's old ones) are refreshed in Jellyfin. The
+  refresh is remembered in `state.json` until it has run, so a stopped, failed or crashed run
+  can't leave stale skip buttons behind. A failure saving the run status can no longer leave
+  the plugin "busy" until Jellyfin restarts.
+- A run that ends early (stopped, or an unexpected error) saves what it found first, so the
+  next run doesn't look the same files up, and use units, again.
 - An unreadable `state.json` is kept as `state.json.corrupt` and the backup from the
   start of the previous run is used; the problem is logged and shown on the settings
   page. Items removed from the library are forgotten after a complete run. The state

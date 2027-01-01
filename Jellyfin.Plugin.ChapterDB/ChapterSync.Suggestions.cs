@@ -191,7 +191,7 @@ public sealed partial class ChapterSync
         if (!SameSegments(record.SkipSegments, segments))
         {
             record.SkipSegments = segments;
-            _segmentsChanged.Add(item);
+            QueueSegmentRefresh(record, item);
         }
     }
 

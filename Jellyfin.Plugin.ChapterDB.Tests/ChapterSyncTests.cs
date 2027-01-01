@@ -144,7 +144,8 @@ public sealed class ChapterSyncTests
         await run.ProcessAsync();
         Assert.Contains("retracted", run.Stats);
         Assert.Null(run.Record.SkipSegments);
-        Assert.Equal(2, run.SegmentsChanged.Count);  // and gone: Jellyfin must drop its stored ones too
+        Assert.Single(run.SegmentsChanged);  // and gone: Jellyfin must drop its stored ones too (queued once)
+        Assert.True(run.Record.SegmentRefreshPending); // saved until the refresh has run
     }
 
     [Fact]
@@ -541,7 +542,7 @@ public sealed class ChapterSyncTests
         Assert.Equal("Applied.", run.Accept());
         Assert.Single(run.SegmentsChanged);
         Assert.StartsWith("Undone.", run.Undo());
-        Assert.Equal(2, run.SegmentsChanged.Count); // Jellyfin must drop the stored skip buttons too
+        Assert.Single(run.SegmentsChanged); // Jellyfin must drop the stored skip buttons too (queued once)
     }
 
     [Fact]
@@ -736,7 +737,7 @@ public sealed class ChapterSyncTests
 
         // Saved until a refresh succeeds, so a run that stops before refreshing doesn't lose it.
         run.ReloadState();
-        Assert.True(run.Record.ReplacedWithSegments);
+        Assert.True(run.Record.SegmentRefreshPending);
     }
 
     [Fact]
