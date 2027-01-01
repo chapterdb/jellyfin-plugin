@@ -26,6 +26,7 @@
   <ItemGroup>
     <!-- The same cases every ChapterDB client is tested against. -->
     <None Include="Fixtures\release-labels.json" Link="release-labels.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Fixtures\site-plugins.json" Link="site-plugins.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

@@ -39,6 +39,24 @@ public sealed class UpdateCheckTests : IDisposable
             """;
     }
 
+    /// <summary>The exact output of chapterdb.net's /downloads/plugins.json route (synthetic files), so a change on
+    /// either side that breaks the other shows up here.</summary>
+    [Theory]
+    [InlineData(10)]
+    [InlineData(11)]
+    [InlineData(12)]
+    public void ReadsTheSiteIndex(int revision)
+    {
+        string body = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "site-plugins.json"));
+        var update = UpdateCheck.Parse(body, new Version(0, 7, 0, revision));
+        Assert.Equal("0.8.0", update?.Version);
+        Assert.Equal($"0.8.0.{revision}", update!.BuildVersion);
+        Assert.Equal("2027-01-02", update.Date);
+        Assert.NotEmpty(update.Notes);
+        Assert.Equal("https://github.com/chapterdb/jellyfin-plugin/releases/tag/v0.8.0", update.ReleaseUrl);
+        Assert.Null(UpdateCheck.Parse(body, new Version(0, 8, 0, revision)));
+    }
+
     [Theory]
     [InlineData(10, "10.10")]
     [InlineData(11, "10.11")]
