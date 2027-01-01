@@ -476,7 +476,7 @@
                         config.EnrichLibrary = mode.value !== 'share';
                         ApiClient.updatePluginConfiguration(pluginId, config).then(function (result) {
                             Dashboard.processPluginConfigurationUpdateResult(result);
-                            loadConfig();
+                            loadConfig().then(loadPlans); // plans follow the saved server
                             loadStatus();
                         });
                     });

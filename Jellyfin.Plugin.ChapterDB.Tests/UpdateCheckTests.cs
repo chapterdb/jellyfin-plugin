@@ -176,6 +176,17 @@ public sealed class UpdateCheckTests : IDisposable
     }
 
     [Fact]
+    public async Task AnyFetchFailureIsSilentAndCountsAsTheAttempt()
+    {
+        var now = new DateTimeOffset(2027, 1, 10, 3, 0, 0, TimeSpan.Zero);
+        var server = new Server(HttpStatusCode.OK, "{}") { Throws = new FormatException("synthetic") };
+        var check = new UpdateCheck(() => new HttpClient(server, disposeHandler: false), _folder, Current, new ListLogger(), () => now);
+        Assert.Null((await check.GetAsync(TimeSpan.FromHours(1), CancellationToken.None)).Update);
+        Assert.Null((await check.GetAsync(TimeSpan.FromHours(1), CancellationToken.None)).Update);
+        Assert.Single(server.Requests);
+    }
+
+    [Fact]
     public async Task NeverCheckedAndOfflineIsNoUpdate()
     {
         var server = new Server(HttpStatusCode.OK, "{}") { Fail = true };
@@ -201,10 +212,16 @@ public sealed class UpdateCheckTests : IDisposable
         public List<(HttpMethod Method, string Uri, List<string> Headers)> Requests { get; } = [];
         public HttpStatusCode Status { get; set; } = status;
         public bool Fail { get; set; }
+        public Exception? Throws { get; set; }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Requests.Add((request.Method, request.RequestUri!.ToString(), request.Headers.Select(h => h.Key).ToList()));
+            if (Throws is not null)
+            {
+                throw Throws;
+            }
+
             if (Fail)
             {
                 throw new HttpRequestException("synthetic: no network");

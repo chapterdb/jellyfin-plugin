@@ -128,8 +128,7 @@ internal sealed class UpdateCheck
             using var response = await http.SendAsync(request, timeout.Token).ConfigureAwait(false);
             return response.IsSuccessStatusCode ? await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false) : null;
         }
-        catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidOperationException
-            || (ex is OperationCanceledException && !ct.IsCancellationRequested))
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             return null;
         }

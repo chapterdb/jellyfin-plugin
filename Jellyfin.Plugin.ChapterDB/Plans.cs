@@ -26,7 +26,7 @@ public sealed record Plans(
         {
             root = ChapterDbClient.NormalizeUrl(apiUrl);
         }
-        catch (UriFormatException)
+        catch (Exception ex) when (ex is UriFormatException or ChapterDbConfigException)
         {
             return null;
         }

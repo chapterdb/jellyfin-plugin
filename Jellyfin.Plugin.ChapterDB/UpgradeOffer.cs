@@ -32,14 +32,14 @@ internal static class UpgradeOffers
 
             var next = up.TryGetProperty("next", out var n) && n.ValueKind == JsonValueKind.Object ? n : (JsonElement?)null;
             string? url = new[] { next is { } x ? Str(x, "url") : null, Str(up, "url"), Str(up, "plans_url") }
-                .FirstOrDefault(u => IsWebUrl(u));
+                .FirstOrDefault(u => u is not null && IsTrusted(u, server)); // an untrusted link is neither linked nor written into the message
             string message = Clean(Str(up, "message"));
             if (message.Length == 0)
             {
                 message = Build(up, next, url);
             }
 
-            return message.Length == 0 ? null : new UpgradeOffer(message, url is not null && IsTrusted(url, server) ? url : null);
+            return message.Length == 0 ? null : new UpgradeOffer(message, url);
         }
         catch (JsonException)
         {

@@ -110,8 +110,19 @@ public sealed class UpgradeOfferTests
         var offer = UpgradeOffers.Parse(Body(url: url), Server);
         if (url.StartsWith("http", StringComparison.Ordinal))
         {
-            Assert.Equal(trusted ? url : null, offer?.Url);
+            // An untrusted link gives way to the next trusted one (here plans_url).
+            Assert.Equal(trusted ? url : "https://chapterdb.net/account/membership", offer?.Url);
         }
+    }
+
+    [Fact]
+    public void AnUntrustedNextLinkGivesWayToATrustedOneAndIsNeverWritten()
+    {
+        var offer = UpgradeOffers.Parse(Body(message: null, next: """{"name": "Supporter", "monthly": 25000, "url": "https://evil.example/buy"}"""), Server);
+        Assert.Equal(Checkout, offer!.Url);
+        Assert.DoesNotContain("evil.example", offer.Message, StringComparison.Ordinal);
+        string none = Body(message: null, next: "null", url: "https://evil.example/x").Replace("https://chapterdb.net/account/membership", "https://evil.example/y", StringComparison.Ordinal);
+        Assert.Null(UpgradeOffers.Parse(none, Server)); // no plan name and no trusted link: nothing to offer
     }
 
     [Fact]
