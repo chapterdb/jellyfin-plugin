@@ -49,6 +49,9 @@ internal sealed class StateSnapshot
         }
     }
 
+    /// <summary>A read-only copy as a <see cref="PluginState"/> (for counting; never saved).</summary>
+    internal PluginState AsState() => PluginState.InMemory(Files);
+
     internal static void Reset()
     {
         lock (Gate)

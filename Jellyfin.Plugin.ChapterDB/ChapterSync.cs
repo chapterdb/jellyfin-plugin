@@ -25,7 +25,6 @@ public sealed partial class ChapterSync
 {
     private const int MinChapters = 2;
     private const long TicksPerMs = TimeSpan.TicksPerMillisecond;
-    private static readonly TimeSpan RecheckInterval = TimeSpan.FromHours(24);
 
     // Days to wait after the 1st, 2nd, ... consecutive miss of an unchanged file.
     private static readonly int[] MissBackoffDays = [1, 3, 7, 14, 30];
@@ -74,13 +73,17 @@ public sealed partial class ChapterSync
         _now = now ?? (() => DateTimeOffset.UtcNow);
     }
 
+    /// <summary>After this many items in a row whose lookup failed (server errors, timeouts, broken
+    /// answers), the run stops: ChapterDB is unreachable and the rest would fail the same way.</summary>
+    internal const int MaxConsecutiveFailures = 10;
+
     public async Task RunAsync(IProgress<double> progress, CancellationToken ct)
     {
         var plugin = Plugin.Instance;
         var config = plugin?.Configuration;
-        if (plugin is null || config is null || string.IsNullOrWhiteSpace(config.ApiUrl) || string.IsNullOrWhiteSpace(config.ApiKey))
+        if (plugin is null || config is null || string.IsNullOrWhiteSpace(config.ApiKey))
         {
-            _logger.LogInformation("ChapterDB: not configured yet (set the URL and API key on the plugin page)");
+            _logger.LogInformation("ChapterDB: not configured yet (save an API key on the plugin page)");
             return;
         }
 
@@ -91,21 +94,67 @@ public sealed partial class ChapterSync
             return;
         }
 
+        var status = new RunStatus { StartedAt = _now(), Outcome = "running" };
         try
         {
-            await RunLockedAsync(plugin, config, progress, ct).ConfigureAwait(false);
+            using var http = _httpClientFactory.CreateClient(PluginServiceRegistrator.HttpClientName);
+            var client = new ChapterDbClient(http, config.ApiUrl, config.ApiKey);
+            try
+            {
+                await RunLockedAsync(client, plugin.DataFolderPath, config, status, progress, ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                status.Requests = client.Requests;
+                status.ChargedLookups = client.ChargedLookups;
+                status.Misses = client.Misses;
+                status.Reused = client.Reused;
+                status.Quota = client.Quota ?? RunStatus.Load(plugin.DataFolderPath).Quota;
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            status.Outcome = "cancelled";
+            throw;
+        }
+        catch (ChapterDbConfigException ex)
+        {
+            status.Outcome = "stopped";
+            status.Message = ex.Message;
+            _logger.LogError("ChapterDB: {Message}", ex.Message);
         }
         finally
         {
+            status.FinishedAt = _now();
+            if (status.Outcome == "running")
+            {
+                status.Outcome = "failed";
+            }
+
+            try
+            {
+                status.Save(plugin.DataFolderPath);
+            }
+            catch (IOException ex)
+            {
+                _logger.LogWarning("ChapterDB: could not save the run status: {Message}", ex.Message);
+            }
+
             RunLock.Release();
         }
     }
 
-    private async Task RunLockedAsync(Plugin plugin, Configuration.PluginConfiguration config, IProgress<double> progress, CancellationToken ct)
+    internal async Task RunLockedAsync(ChapterDbClient client, string folder, Configuration.PluginConfiguration config,
+        RunStatus status, IProgress<double> progress, CancellationToken ct)
     {
-        using var http = _httpClientFactory.CreateClient(PluginServiceRegistrator.HttpClientName);
-        var client = new ChapterDbClient(http, config.ApiUrl, config.ApiKey);
-        var state = PluginState.Load(plugin.DataFolderPath);
+        var state = PluginState.Load(folder);
+        if (state.LoadProblem is { } problem)
+        {
+            _logger.LogWarning("ChapterDB: {Problem}", problem);
+            status.AddError(problem);
+        }
+
+        state.Backup();
         var items = _jellyfin.GetItems(new InternalItemsQuery
         {
             IncludeItemTypes = new[] { BaseItemKind.Movie, BaseItemKind.Episode },
@@ -114,74 +163,164 @@ public sealed partial class ChapterSync
         });
 
         _segmentsChanged.Clear();
-        var stats = new Dictionary<string, int>();
+        var stats = status.Counts;
         void Count(string key) => stats[key] = stats.GetValueOrDefault(key) + 1;
         bool lookups = config.EnrichLibrary, sharing = config.ShareChapters;
+        bool markers = lookups && config.SkipMarkersForOwnChapters;
+        var ownChapters = new List<BaseItem>();
+        int failuresInARow = 0;
+        bool sawEverything = true;
+        var saved = System.Diagnostics.Stopwatch.StartNew();
+        status.Items = items.Count;
 
-        for (int i = 0; i < items.Count; i++)
+        // Pass 1: fill and refresh chapters, share. Pass 2: skip markers for files that keep their own
+        // chapters, so those lookups never use the allowance before files that need chapters.
+        for (int pass = 1; pass <= 2; pass++)
         {
-            ct.ThrowIfCancellationRequested();
-            progress.Report(100.0 * i / Math.Max(1, items.Count));
-            var item = items[i];
-            if (string.IsNullOrEmpty(item.Path) || !File.Exists(item.Path) || item.RunTimeTicks is not > 0)
+            var batch = pass == 1 ? items : ownChapters;
+            for (int i = 0; i < batch.Count; i++)
             {
-                Count("no file");
-                continue;
-            }
-
-            try
-            {
-                await ProcessItemAsync(client, state, item, config, lookups, sharing, ct, Count).ConfigureAwait(false);
-            }
-            catch (ChapterDbException ex) when (ex is ChapterDbAuthException or ChapterDbLimitException)
-            {
-                // Scope failures and exhausted allowances stop only the affected operation.
-                string scope = ex is ChapterDbAuthException auth ? auth.Scope : ((ChapterDbLimitException)ex).Scope;
-                _logger.LogError("ChapterDB: {Message}", ex.Message);
-                if (scope == "submit")
-                {
-                    sharing = false;
-                }
-                else
-                {
-                    lookups = false;
-                }
-
-                if (!lookups && !sharing)
+                if (pass == 2 && !lookups)
                 {
                     break;
                 }
-            }
-            catch (ChapterDbMatchConflictException)
-            {
-                Count("identity conflict");
-                _logger.LogWarning("ChapterDB: conflicting identity for {Name}", item.Name);
-            }
-            catch (ChapterDbException ex)
-            {
-                _logger.LogError("ChapterDB: {Message}; stopping this run", ex.Message);
-                break;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or HttpRequestException or JsonException)
-            {
-                Count("failed");
-                _logger.LogWarning("ChapterDB: could not process {Name}: {Message}", item.Name, ex.Message);
+
+                ct.ThrowIfCancellationRequested();
+                progress.Report(pass == 1
+                    ? 100.0 * i / Math.Max(1, items.Count + ownChapters.Count)
+                    : 100.0 * (items.Count + i) / Math.Max(1, items.Count + ownChapters.Count));
+                var item = batch[i];
+                if (string.IsNullOrEmpty(item.Path) || !File.Exists(item.Path) || item.RunTimeTicks is not > 0)
+                {
+                    Count("no file");
+                    continue;
+                }
+
+                int requestsBefore = client.Requests;
+                try
+                {
+                    if (pass == 1)
+                    {
+                        if (await ProcessItemAsync(client, state, item, config, lookups, sharing, ct, Count).ConfigureAwait(false))
+                        {
+                            if (markers)
+                            {
+                                ownChapters.Add(item);
+                            }
+                            else if (state.Files.TryGetValue(item.Id.ToString("N"), out var own))
+                            {
+                                DropMarkersOnly(own, item); // the option was turned off
+                            }
+                        }
+                    }
+                    else
+                    {
+                        await MarkersForOwnChaptersAsync(client, state, item, config, ct, Count).ConfigureAwait(false);
+                    }
+
+                    if (client.Requests > requestsBefore)
+                    {
+                        failuresInARow = 0;
+                    }
+                }
+                catch (ChapterDbException ex) when (ex is ChapterDbAuthException or ChapterDbLimitException)
+                {
+                    // Scope failures and exhausted allowances stop only the affected operation.
+                    string scope = ex is ChapterDbAuthException auth ? auth.Scope : ((ChapterDbLimitException)ex).Scope;
+                    _logger.LogError("ChapterDB: {Message}", ex.Message);
+                    status.AddError(ex.Message);
+                    sawEverything = false;
+                    if (scope == "submit")
+                    {
+                        sharing = false;
+                    }
+                    else
+                    {
+                        lookups = false;
+                    }
+
+                    if (!lookups && !sharing)
+                    {
+                        status.Outcome = "stopped";
+                        status.Message = ex.Message;
+                        break;
+                    }
+                }
+                catch (ChapterDbMatchConflictException)
+                {
+                    Count("identity conflict");
+                    _logger.LogWarning("ChapterDB: conflicting identity for {Name}", item.Name);
+                }
+                catch (ChapterDbConfigException)
+                {
+                    throw; // the URL itself is wrong: every request would fail the same way
+                }
+                catch (Exception ex) when (IsLookupFailure(ex, ct))
+                {
+                    // One bad answer or a network blip costs this item, not the run.
+                    Count("failed");
+                    sawEverything = false;
+                    string message = ex is TaskCanceledException ? "ChapterDB did not answer in time" : ex.Message;
+                    _logger.LogWarning("ChapterDB: could not process {Name}: {Message}", item.Name, message);
+                    status.AddError(message);
+                    if (++failuresInARow >= MaxConsecutiveFailures)
+                    {
+                        status.Outcome = "stopped";
+                        status.Message = $"ChapterDB failed {MaxConsecutiveFailures} lookups in a row ({message}); the run stopped and the next one carries on.";
+                        _logger.LogError("ChapterDB: {Message}", status.Message);
+                        break;
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // A local problem with this file (unreadable, moved during the run).
+                    Count("failed");
+                    _logger.LogWarning("ChapterDB: could not process {Name}: {Message}", item.Name, ex.Message);
+                }
+
+                if (saved.Elapsed > TimeSpan.FromSeconds(30))
+                {
+                    state.Save();
+                    saved.Restart();
+                }
             }
 
-            if (i % 100 == 99)
+            if (status.Outcome == "stopped")
             {
-                state.Save();
+                break;
+            }
+        }
+
+        if (sawEverything && status.Outcome != "stopped")
+        {
+            int pruned = state.Prune(items.Select(i => i.Id.ToString("N")).ToHashSet());
+            if (pruned > 0)
+            {
+                Count("forgotten (no longer in the library)");
             }
         }
 
         state.Save();
         progress.Report(100);
         await RefreshChangedSegmentsAsync(ct).ConfigureAwait(false);
-        _logger.LogInformation("ChapterDB: finished. {Stats}",
+        if (status.Outcome == "running")
+        {
+            status.Outcome = "completed";
+        }
+
+        _logger.LogInformation("ChapterDB: finished ({Requests} requests, {Charged} returned chapters). {Stats}",
+            client.Requests, client.ChargedLookups,
             stats.Count == 0 ? "nothing to do" : string.Join(", ", stats.OrderBy(s => s.Key).Select(s => $"{s.Key}={s.Value}")));
     }
 
-    internal async Task ProcessItemAsync(ChapterDbClient client, PluginState state, BaseItem item,
+    private static bool IsLookupFailure(Exception ex, CancellationToken ct)
+        => ex is HttpRequestException or JsonException or NotSupportedException
+            || (ex is ChapterDbException && ex is not ChapterDbConfigException)
+            || (ex is TaskCanceledException && !ct.IsCancellationRequested);
+
+    /// <summary>Fills, refreshes or shares one item's chapters. Returns true when the item keeps chapters of
+    /// its own (from the file or a person), which ChapterDB never replaces.</summary>
+    internal async Task<bool> ProcessItemAsync(ChapterDbClient client, PluginState state, BaseItem item,
         Configuration.PluginConfiguration config, bool lookups, bool sharing, CancellationToken ct, Action<string> count)
     {
         var chapters = _jellyfin.GetChapters(item);
@@ -190,7 +329,7 @@ public sealed partial class ChapterSync
         if (!state.Files.ContainsKey(id) && !(lookups && chapters.Count == 0)
             && !((lookups || sharing) && possiblyGenerated) && !(sharing && chapters.Count >= MinChapters))
         {
-            return;
+            return chapters.Count > 0;
         }
 
         var record = state.Fingerprint(id, item.Path);
@@ -198,7 +337,7 @@ public sealed partial class ChapterSync
         if (record.Size <= 0 || durationMs is <= 0 or > 24 * 60 * 60 * 1000)
         {
             count("unusable file");
-            return;
+            return false;
         }
 
         string currentDigest = ChapterDigest(chapters);
@@ -214,7 +353,7 @@ public sealed partial class ChapterSync
                 || (possiblyGenerated && await EmbeddedChapterStartsAsync(item, record, ct).ConfigureAwait(false) is { Length: 0 });
             if (!discarded)
             {
-                return;
+                return false;
             }
 
             record.Applied = null;
@@ -232,14 +371,14 @@ public sealed partial class ChapterSync
         {
             if (await EmbeddedChapterStartsAsync(item, record, ct).ConfigureAwait(false) is not { } embedded)
             {
-                return;
+                return false;
             }
 
             generated = possiblyGenerated && embedded.Length == 0;
             if (record.LegacyReplacement && !generated
                 && !chapters.Select(c => c.StartPositionTicks).SequenceEqual(embedded))
             {
-                return;
+                return false;
             }
         }
 
@@ -250,10 +389,131 @@ public sealed partial class ChapterSync
             {
                 await FillAsync(client, state, record, item, config, chapters, currentDigest, managed, ct, count).ConfigureAwait(false);
             }
+
+            return false;
         }
-        else if (sharing && chapters.Count >= MinChapters && state.IsCurrent(id, item.Path, record))
+
+        if (sharing && chapters.Count >= MinChapters && state.IsCurrent(id, item.Path, record))
         {
             await ShareAsync(client, record, item, chapters, ct, count).ConfigureAwait(false);
+        }
+
+        return true;
+    }
+
+    /// <summary>Skip markers for a file that keeps its own chapters: only from a match that would apply
+    /// without asking (the exact file, or high confidence when that option is on), never changing chapters.</summary>
+    internal async Task MarkersForOwnChaptersAsync(ChapterDbClient client, PluginState state, BaseItem item,
+        Configuration.PluginConfiguration config, CancellationToken ct, Action<string> count)
+    {
+        string id = item.Id.ToString("N");
+        var record = state.Fingerprint(id, item.Path);
+        long runtimeTicks = item.RunTimeTicks!.Value;
+        if (record.Size <= 0 || runtimeTicks / TicksPerMs is <= 0 or > 24 * 60 * 60 * 1000 || record.Applied is not null)
+        {
+            return;
+        }
+
+        // Its own key: a file whose chapters are later removed is looked up for chapters straight away.
+        bool approximate = config.AllowApproximateMatches && config.AutoApplyHighConfidence;
+        string query = string.Join('|', config.ApiUrl.Trim(), config.IncludePending, approximate, "markers");
+        var now = _now();
+        if (record.LastCheckedAt is { } last && record.LastCheckedQuery == query && last <= now
+            && now - last < RecheckDelay(record, config.CorrectionCheckDays))
+        {
+            count("checked recently");
+            return;
+        }
+
+        if (record.LastCheckedQuery != query)
+        {
+            record.Misses = 0;
+        }
+
+        var title = TitleFor(item);
+        var match = await client.MatchAsync(
+            new MatchRequest(record.Hash, record.Size, runtimeTicks / TicksPerMs, title is null ? null : ToQuery(title),
+                config.IncludePending, approximate),
+            ct).ConfigureAwait(false);
+        record.LastCheckedAt = now;
+        record.LastCheckedQuery = query;
+        record.LastLookupCharged = match is not null;
+
+        var segments = match is { ChapterSet.Id: > 0, SourceRevision: > 0 } && AppliesWithoutAsking(match, config)
+                       && !IsDismissed(record, match)
+            ? SkipSegments(match, runtimeTicks)
+            : [];
+        if (match is null)
+        {
+            record.Misses++;
+        }
+        else
+        {
+            record.Misses = 0; // answered: checked again on the correction schedule, not the miss backoff
+        }
+
+        if (!state.IsCurrent(id, item.Path, record))
+        {
+            return;
+        }
+
+        var before = record.SkipSegments;
+        if (segments.Length > 0)
+        {
+            record.MarkerSet = new MarkerSource(match!.ChapterSet!.Id, match.SourceRevision);
+            record.SkipSegments = segments;
+            count("skip markers for own chapters");
+        }
+        else
+        {
+            record.MarkerSet = null;
+            record.SkipSegments = null;
+            count(match is null ? "no markers" : "no usable markers");
+        }
+
+        if (!SameSegments(before, record.SkipSegments))
+        {
+            _segmentsChanged.Add(item);
+        }
+    }
+
+    private static bool IsDismissed(FileRecord record, MatchResponse match)
+        => record.Dismissed is { } dismissed && dismissed.SetId == match.ChapterSet?.Id && dismissed.Revision == match.SourceRevision;
+
+    /// <summary>Takes only the skip markers of a match that brings no usable chapters (markers only, or
+    /// too few chapters) for a file ChapterDB has not applied chapters to. Returns false when there are none.</summary>
+    private bool TakeMarkersOnly(FileRecord record, BaseItem item, MatchResponse match, Configuration.PluginConfiguration config, long runtimeTicks)
+    {
+        if (record.Applied is not null || !AppliesWithoutAsking(match, config) || IsDismissed(record, match)
+            || match.ChapterSet is not { Id: > 0 } || match.SourceRevision <= 0
+            || SkipSegments(match, runtimeTicks) is not { Length: > 0 } segments)
+        {
+            return false;
+        }
+
+        var before = record.SkipSegments;
+        record.MarkerSet = new MarkerSource(match.ChapterSet.Id, match.SourceRevision);
+        record.SkipSegments = segments;
+        if (!SameSegments(before, segments))
+        {
+            _segmentsChanged.Add(item);
+        }
+
+        return true;
+    }
+
+    private void DropMarkersOnly(FileRecord record, BaseItem item)
+    {
+        if (record.MarkerSet is null)
+        {
+            return;
+        }
+
+        record.MarkerSet = null;
+        if (record.Applied is null && record.SkipSegments is { Length: > 0 })
+        {
+            record.SkipSegments = null;
+            _segmentsChanged.Add(item);
         }
     }
 
@@ -328,7 +588,8 @@ public sealed partial class ChapterSync
         string query = string.Join('|', config.ApiUrl.Trim(), config.IncludePending, config.AllowApproximateMatches,
             config.AutoApplyHighConfidence);
         var now = _now();
-        if (record.LastCheckedAt is { } last && record.LastCheckedQuery == query && last <= now && now - last < RecheckDelay(record))
+        if (record.LastCheckedAt is { } last && record.LastCheckedQuery == query && last <= now
+            && now - last < RecheckDelay(record, config.CorrectionCheckDays))
         {
             count("checked recently");
             return;
@@ -347,12 +608,14 @@ public sealed partial class ChapterSync
             ct).ConfigureAwait(false);
         record.LastCheckedAt = now;
         record.LastCheckedQuery = query;
+        record.LastLookupCharged = match is not null;
 
         IReadOnlyList<ChapterInfo>? chapters;
         if (match is null)
         {
             record.Misses++;
             record.Suggested = null; // ChapterDB withdrew whatever it offered
+            DropMarkersOnly(record, item);
             count("no match");
             if (!managed)
             {
@@ -365,8 +628,17 @@ public sealed partial class ChapterSync
             || !IsUsableMatch(match, config.AllowApproximateMatches)
             || (chapters = NavigationChapters(match, runtimeTicks)) is null)
         {
-            record.Misses++; // e.g. skip markers only: nothing this file can use
             record.Suggested = null; // whatever was offered before is no longer on offer
+            if (TakeMarkersOnly(record, item, match, config, runtimeTicks))
+            {
+                // No chapters to add, but skip markers for this exact file.
+                record.Misses = 0;
+                count("skip markers only");
+                return;
+            }
+
+            record.Misses++; // nothing this file can use
+            DropMarkersOnly(record, item);
             count("unusable match");
             return;
         }
@@ -432,6 +704,7 @@ public sealed partial class ChapterSync
         {
             record.Applied = new AppliedChapterSet(match.ChapterSet!.Id, match.SourceRevision, digest,
                 record.Applied?.OriginalChapters ?? (managed ? [] : original.ToArray()));
+            record.MarkerSet = null;
             record.SkipSegments = SkipSegments(match, runtimeTicks);
             if (digest != currentDigest)
             {
@@ -482,17 +755,31 @@ public sealed partial class ChapterSync
         _segmentsChanged.Clear();
     }
 
-    /// <summary>How long an unchanged file waits before it is looked up again: a day after a
-    /// match (to pick up corrections), else 1, 3, 7, 14, then 30 days after consecutive misses,
-    /// spread by up to 10% per file so a library's misses don't all come due in one run.</summary>
-    internal static TimeSpan RecheckDelay(FileRecord record)
+    /// <summary>How long an unchanged file waits before it is looked up again: after an answer (a match,
+    /// suggestion or markers), <paramref name="correctionDays"/> days to pick up corrections (0: never,
+    /// until the file or the settings change); after consecutive misses 1, 3, 7, 14, then 30 days.
+    /// Spread by up to 10% per file so a library's checks don't all come due in one run.</summary>
+    internal static TimeSpan RecheckDelay(FileRecord record, int correctionDays)
     {
+        int days;
         if (record.Misses <= 0)
         {
-            return RecheckInterval;
+            if (correctionDays <= 0)
+            {
+                return TimeSpan.MaxValue;
+            }
+
+            days = Math.Min(correctionDays, 365);
+            if (days < 7)
+            {
+                return TimeSpan.FromDays(days); // short schedules stay exact: a daily run checks daily
+            }
+        }
+        else
+        {
+            days = MissBackoffDays[Math.Min(record.Misses, MissBackoffDays.Length) - 1];
         }
 
-        int days = MissBackoffDays[Math.Min(record.Misses, MissBackoffDays.Length) - 1];
         int spread = 0;
         foreach (char c in record.Hash)
         {

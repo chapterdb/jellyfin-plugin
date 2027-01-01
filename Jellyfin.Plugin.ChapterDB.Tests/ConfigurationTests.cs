@@ -109,11 +109,58 @@ public sealed class ConfigurationTests
         Assert.False(posted.AllowApproximateMatches);
     }
 
+    [Fact]
+    public void ApiKeyIsWriteOnlyForTheDashboardButSavedOnTheServer()
+    {
+        var config = new PluginConfiguration { ApiKey = "synthetic-secret" };
+        string json = JsonSerializer.Serialize(config);
+        Assert.DoesNotContain("synthetic-secret", json);
+        Assert.Contains("\"HasApiKey\":true", json);
+
+        var xml = new StringWriter();
+        Xml.Serialize(xml, config);
+        Assert.Contains("<ApiKey>synthetic-secret</ApiKey>", xml.ToString());
+        Assert.DoesNotContain("ApiKeyInput", xml.ToString());
+        Assert.DoesNotContain("HasApiKey", xml.ToString());
+        Assert.Equal("synthetic-secret", ((PluginConfiguration)Xml.Deserialize(new StringReader(xml.ToString()))!).ApiKey);
+
+        // A dashboard save: a new key replaces the old one; none (or blank) leaves the key to the plugin.
+        Assert.Equal("typed-key", JsonSerializer.Deserialize<PluginConfiguration>("""{"ApiKey":" typed-key "}""")!.ApiKey);
+        Assert.Equal(string.Empty, JsonSerializer.Deserialize<PluginConfiguration>("""{"ApiKey":""}""")!.ApiKey);
+        Assert.Equal(string.Empty, JsonSerializer.Deserialize<PluginConfiguration>("""{"HasApiKey":true}""")!.ApiKey);
+    }
+
+    [Fact]
+    public void NewInstallsUseThePublicServiceAndMonthlyCorrectionChecks()
+    {
+        var config = new PluginConfiguration();
+        Assert.Equal("https://chapterdb.net", config.ApiUrl);
+        Assert.Equal(30, config.CorrectionCheckDays);
+        Assert.True(config.SkipMarkersForOwnChapters);
+    }
+
+    [Fact]
+    public void AnEmptySavedUrlBecomesThePublicServiceOnceAndAnOwnServerIsKept()
+    {
+        var empty = (PluginConfiguration)Xml.Deserialize(new StringReader(
+            "<PluginConfiguration><ApiUrl></ApiUrl><SettingsVersion>1</SettingsVersion></PluginConfiguration>"))!;
+        Assert.True(empty.Upgrade());
+        Assert.Equal("https://chapterdb.net", empty.ApiUrl);
+
+        var own = (PluginConfiguration)Xml.Deserialize(new StringReader(
+            "<PluginConfiguration><ApiUrl>http://192.0.2.10:8000</ApiUrl><SettingsVersion>1</SettingsVersion><IncludePending>false</IncludePending></PluginConfiguration>"))!;
+        Assert.True(own.Upgrade());
+        Assert.Equal("http://192.0.2.10:8000", own.ApiUrl);
+        Assert.False(own.IncludePending); // the 0.3.1 upgrade does not run twice
+    }
+
     [Theory]
-    [InlineData("chapterdb.example.com", "http://chapterdb.example.com/v1/match")]
-    [InlineData("  chapterdb.example.com:8000/ ", "http://chapterdb.example.com:8000/v1/match")]
+    [InlineData("chapterdb.example.com", "https://chapterdb.example.com/v1/match")]
+    [InlineData("  chapterdb.example.com:8000/ ", "https://chapterdb.example.com:8000/v1/match")]
     [InlineData("https://chapterdb.example.com/", "https://chapterdb.example.com/v1/match")]
-    public async Task UrlWithoutSchemeDefaultsToHttp(string configured, string expected)
+    [InlineData("http://192.0.2.10:8000", "http://192.0.2.10:8000/v1/match")]
+    [InlineData("", "https://chapterdb.net/v1/match")]
+    public async Task UrlWithoutSchemeDefaultsToHttps(string configured, string expected)
     {
         var handler = new Recorder();
         using var http = new HttpClient(handler);

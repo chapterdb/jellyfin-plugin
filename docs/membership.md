@@ -15,13 +15,17 @@ and your own usage is at **Account → Usage**.
 | --- | --- |
 | Lookup that returns chapters for a file (exact match or suggestion) | 1 API unit per chapter set returned (usually 1) |
 | Lookup that finds nothing for a file | Free, from a separate allowance of **2,000 a day** (resets 00:00 UTC). After that, 1 unit each. Free misses still need at least one unit left in the month. |
-| Daily re-check of a file that has ChapterDB chapters, or a waiting suggestion | Same as a lookup: usually 1 unit |
+| Correction check of a file that has a ChapterDB answer (chapters, a suggestion or skip markers): monthly by default | Same as a lookup: usually 1 unit |
+| Test connection | Free (ChapterDB's key check uses no allowance) |
 | Sharing your chapters (contribute modes) | **Free**, always |
 | Accept, Reject, Undo, the settings page | Free: these work locally and make no request |
 
 Files ChapterDB has nothing for are asked about less and less often: after 1, 3, 7 and 14 days,
-then every 30 days while the file stays unchanged. Files with ChapterDB chapters are checked
-daily so corrections and withdrawals reach you quickly.
+then every 30 days while the file stays unchanged. Files with a ChapterDB answer are checked for
+corrections on the schedule you choose (**Check matched files for corrections**): every week,
+every month (default), every 3 months, or only when the file changes. A changed file, or changed
+lookup settings, always cause a fresh lookup. Identical lookups in one run (the same file in two
+libraries) are sent once.
 
 ## Allowances
 
@@ -49,13 +53,28 @@ daily so corrections and withdrawals reach you quickly.
 Roughly, per month:
 
 ```
-first scan:     (files ChapterDB has chapters for) + (misses beyond 2,000 a day)
-every month:    30 × (files with ChapterDB chapters + waiting suggestions)
+first scan:     (files ChapterDB has an answer for) + (misses beyond 2,000 a day)
+every month:    (files with a ChapterDB answer) × 30 / (days between correction checks)
+                + (new files ChapterDB has an answer for)
 ```
 
-The daily re-checks dominate. As an example, a library where 50 files end up with ChapterDB
-chapters uses about 1,500 units a month for re-checks alone. That is more than a free account's
-500, so the free allowance would run out in about ten days.
+The **Status** section on the settings page shows this estimate for your library.
+
+| Files with a ChapterDB answer | Every week | Every month (default) | Every 3 months | Only when the file changes |
+| --- | --- | --- | --- | --- |
+| 16 | ~69 units/month | ~16 | ~5 | 0 |
+| 100 | ~430 | ~100 | ~33 | 0 |
+| 450 | ~1,930 | ~450 | ~150 | 0 |
+| 1,500 | ~6,430 | ~1,500 | ~500 | 0 |
+
+(Plus one unit for each new file ChapterDB has an answer for.) A free account's 500 units a
+month keep about 450–500 matched files up to date with monthly checks, or about 1,500 with
+checks every 3 months. Plugin versions before 0.7.0 checked every day: about 30 units a month
+per matched file, so a free account covered about 16 files.
+
+A first scan of a large library can need more units than one month's allowance. The plugin then
+fills what it can, pauses lookups when ChapterDB says the allowance is used, and carries on
+after it resets.
 
 ## When the allowance runs out
 

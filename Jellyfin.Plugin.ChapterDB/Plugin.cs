@@ -29,6 +29,25 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
 
     public override string Description => "Contribute chapters from your library, fill missing chapters from ChapterDB, or do both.";
 
+    /// <summary>A dashboard save never carries the saved API key (it is write-only there), so an
+    /// update without a new key keeps the current one. <see cref="SetApiKey"/> replaces or removes it.</summary>
+    public override void UpdateConfiguration(BasePluginConfiguration configuration)
+    {
+        if (configuration is PluginConfiguration next && string.IsNullOrWhiteSpace(next.ApiKey))
+        {
+            next.ApiKey = Configuration.ApiKey;
+        }
+
+        base.UpdateConfiguration(configuration);
+    }
+
+    /// <summary>Saves a new API key, or removes the saved one when <paramref name="key"/> is empty.</summary>
+    public void SetApiKey(string? key)
+    {
+        Configuration.ApiKey = key?.Trim() ?? string.Empty;
+        SaveConfiguration();
+    }
+
     public IEnumerable<PluginPageInfo> GetPages()
     {
         yield return new PluginPageInfo

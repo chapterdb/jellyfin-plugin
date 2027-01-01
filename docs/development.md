@@ -26,7 +26,7 @@ Without a local SDK, or to run every line:
 ```sh
 docker build --target test .              # unit tests on 10.10, 10.11 and 12
 docker build --target package -o dist .   # the three release ZIPs in ./dist
-tests/smoke/jellyfin-smoke.sh dist/chapterdb_0.6.1.12.zip jellyfin/jellyfin:12.4
+tests/smoke/jellyfin-smoke.sh dist/chapterdb_0.7.0.12.zip jellyfin/jellyfin:12.4
 ```
 
 The smoke test needs Docker, `curl`, `unzip` and Python 3. It removes its container when it's

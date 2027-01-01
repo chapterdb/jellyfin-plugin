@@ -436,7 +436,7 @@ public sealed class ChapterSyncTests
         Assert.Equal(3, run.Requests.Count);
 
         run.Match();
-        await run.ProcessAsync(TimeSpan.FromHours(24));
+        await run.ProcessAsync(TimeSpan.FromHours(27));
         Assert.Equal(4, run.Requests.Count);
     }
 
@@ -479,7 +479,7 @@ public sealed class ChapterSyncTests
         await run.ProcessAsync(TimeSpan.FromHours(27));
         run.ReloadState();
         Assert.Equal(0, run.Record.Misses);
-        Assert.Equal(TimeSpan.FromHours(24), ChapterSync.RecheckDelay(run.Record));
+        Assert.InRange(ChapterSync.RecheckDelay(run.Record, 30).TotalDays, 27, 33);
     }
 
     [Fact]
@@ -487,8 +487,8 @@ public sealed class ChapterSyncTests
     {
         var a = new FileRecord { Hash = "00000000000000aa", Misses = 9 };
         var b = new FileRecord { Hash = "00000000000000ab", Misses = 9 };
-        Assert.InRange(ChapterSync.RecheckDelay(a).TotalDays, 27, 33);
-        Assert.NotEqual(ChapterSync.RecheckDelay(a), ChapterSync.RecheckDelay(b));
+        Assert.InRange(ChapterSync.RecheckDelay(a, 30).TotalDays, 27, 33);
+        Assert.NotEqual(ChapterSync.RecheckDelay(a, 30), ChapterSync.RecheckDelay(b, 30));
     }
 
     // ---- confirmation workflow ---------------------------------------------------------------
@@ -655,6 +655,116 @@ public sealed class ChapterSyncTests
         Assert.NotEqual("00000000000000aa", run.Record.Hash);
     }
 
+    // ---- 0.7: correction schedule, markers-only matches ------------------------------------------
+
+    [Fact]
+    public async Task MatchedFilesAreCheckedOnTheCorrectionSchedule()
+    {
+        using var run = new SyncRun();
+        run.Config.CorrectionCheckDays = 30;
+        run.Match();
+        await run.ProcessAsync();
+        await run.ProcessAsync(TimeSpan.FromDays(26));
+        Assert.Single(run.Requests);
+        Assert.Contains("checked recently", run.Stats);
+
+        run.Match();
+        await run.ProcessAsync(TimeSpan.FromDays(8)); // 34 days: past 30 days + 10%
+        Assert.Equal(2, run.Requests.Count);
+    }
+
+    [Fact]
+    public async Task ZeroCorrectionDaysChecksAgainOnlyWhenTheFileChanges()
+    {
+        using var run = new SyncRun();
+        run.Config.CorrectionCheckDays = 0;
+        run.Match();
+        await run.ProcessAsync();
+        await run.ProcessAsync(TimeSpan.FromDays(400));
+        Assert.Single(run.Requests);
+
+        File.WriteAllBytes(run.Item.Path, new byte[48]);
+        run.Match();
+        await run.ProcessAsync(TimeSpan.FromMinutes(1));
+        Assert.Equal(2, run.Requests.Count);
+    }
+
+    [Fact]
+    public async Task SuggestionsFollowTheCorrectionSchedule()
+    {
+        using var run = new SyncRun();
+        run.Config.CorrectionCheckDays = 7;
+        run.Match(method: "runtime", compatibility: "candidate", confidence: "possible");
+        await run.ProcessAsync();
+        await run.ProcessAsync(TimeSpan.FromDays(6));
+        Assert.Single(run.Requests);
+        Assert.Single(run.Suggestions());
+    }
+
+    [Fact]
+    public async Task MarkersOnlyExactMatchGivesSkipSegmentsWithoutChangingChapters()
+    {
+        using var run = new SyncRun();
+        run.Match(chapters: """[{"kind":"intro","start_ms":0,"end_ms":7000},{"kind":"credits","start_ms":79000,"end_ms":89000}]""");
+        await run.ProcessAsync();
+        Assert.Contains("skip markers only", run.Stats);
+        Assert.Equal(0, run.Store.Writes);
+        Assert.NotNull(run.Record.MarkerSet);
+        Assert.Equal(2, SkipSegmentProvider.ToSegments(run.Item.Id, run.Record).Count);
+        Assert.Single(run.SegmentsChanged);
+
+        // Withdrawn: the markers go too.
+        run.NotFound();
+        await run.ProcessAsync(TimeSpan.FromDays(2));
+        Assert.Null(run.Record.MarkerSet);
+        Assert.Empty(SkipSegmentProvider.ToSegments(run.Item.Id, run.Record));
+    }
+
+    [Fact]
+    public async Task ApproximateMarkersOnlyMatchIsNotUsed()
+    {
+        using var run = new SyncRun();
+        run.Match(chapters: """[{"kind":"intro","start_ms":0,"end_ms":7000}]""", method: "runtime", compatibility: "candidate", confidence: "possible");
+        await run.ProcessAsync();
+        Assert.Contains("unusable match", run.Stats);
+        Assert.Null(run.Record.MarkerSet);
+        Assert.Empty(SkipSegmentProvider.ToSegments(run.Item.Id, run.Record));
+    }
+
+    [Fact]
+    public async Task OwnChaptersAreReportedSoTheirMarkersCanBeLookedUpLater()
+    {
+        using var run = new SyncRun();
+        run.Store.Current = [At(0, "Opening"), At(49, "Finale")];
+        Assert.True(await run.ProcessOwnAsync());
+        Assert.Empty(run.Requests);
+    }
+
+    /// <summary>One matched file, a run every day for 180 days: how many lookups return chapters
+    /// (one unit each) under each correction schedule. The numbers go into the publication report.</summary>
+    [Theory]
+    [InlineData(1, 180, 180)] // 0.6 behaviour: a check every day
+    [InlineData(7, 22, 27)]
+    [InlineData(30, 6, 7)]
+    [InlineData(90, 2, 3)]
+    [InlineData(0, 1, 1)]
+    public async Task UsageOfOneMatchedFileOverHalfAYear(int correctionDays, int fewest, int most)
+    {
+        using var run = new SyncRun();
+        run.Config.CorrectionCheckDays = correctionDays;
+        for (int day = 0; day < 180; day++)
+        {
+            run.Match();
+            await run.ProcessAsync(TimeSpan.FromDays(1));
+            if (run.Replies.Count > 0)
+            {
+                run.Replies.Clear(); // not asked today
+            }
+        }
+
+        Assert.InRange(run.Requests.Count, fewest, most);
+    }
+
     private static ChapterInfo At(long seconds, string? name) =>
         new() { StartPositionTicks = seconds * TimeSpan.TicksPerSecond, Name = name };
 
@@ -663,7 +773,7 @@ public sealed class ChapterSyncTests
         private readonly string _folder = Path.Combine(Path.GetTempPath(), "chapterdb-plugin-test-" + Guid.NewGuid());
         private readonly HttpClient _http;
         private readonly ChapterSync _sync;
-        private readonly ChapterDbClient _client;
+        private ChapterDbClient _client;
         private PluginState _state;
 
         public SyncRun()
@@ -695,7 +805,8 @@ public sealed class ChapterSyncTests
 
         public Movie Item { get; }
         public ChapterStore Store { get; } = new();
-        public PluginConfiguration Config { get; } = new();
+        // Daily correction checks, as before 0.7: the timing tests below were written for them.
+        public PluginConfiguration Config { get; } = new() { CorrectionCheckDays = 1 };
         public List<string> Stats { get; } = [];
         public List<(string Route, JsonElement Body)> Requests { get; } = [];
         public Queue<(HttpStatusCode Status, string Body)> Replies { get; } = new();
@@ -719,8 +830,12 @@ public sealed class ChapterSyncTests
         public Task ProcessAsync(TimeSpan later)
         {
             Now += later;
+            _client = new ChapterDbClient(_http, "https://chapterdb.invalid", "test-key"); // one client per run, as in a library run
             return _sync.ProcessItemAsync(_client, _state, Item, Config, Config.EnrichLibrary, Config.ShareChapters, CancellationToken.None, Stats.Add);
         }
+
+        public Task<bool> ProcessOwnAsync()
+            => _sync.ProcessItemAsync(_client, _state, Item, Config, Config.EnrichLibrary, Config.ShareChapters, CancellationToken.None, Stats.Add);
 
         public FileRecord Fingerprint() => _state.Fingerprint(Item.Id.ToString("N"), Item.Path);
 

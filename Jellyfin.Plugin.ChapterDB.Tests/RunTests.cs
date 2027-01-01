@@ -1,0 +1,285 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using Jellyfin.Plugin.ChapterDB.Configuration;
+using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Entities.Movies;
+using MediaBrowser.Model.Entities;
+using MediaBrowser.Model.MediaInfo;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace Jellyfin.Plugin.ChapterDB.Tests;
+
+/// <summary>Whole library runs over synthetic files and a fake ChapterDB: failures, limits,
+/// de-duplication, pruning and the order of skip-marker lookups.</summary>
+public sealed class RunTests
+{
+    private const string Key = "synthetic-key-for-tests";
+
+    [Fact]
+    public async Task ABrokenAnswerCostsOneItemNotTheRun()
+    {
+        using var run = new LibraryRun(5);
+        run.Respond = (item, _) => item == 1 ? (HttpStatusCode.OK, "this is not json") : NotFound;
+        await run.RunAsync();
+        Assert.Equal("completed", run.Status.Outcome);
+        Assert.Equal(1, run.Status.Counts["failed"]);
+        Assert.Equal(4, run.Status.Counts["no match"]);
+        Assert.Equal(5, run.Status.Requests);
+        Assert.Single(run.Status.Errors);
+    }
+
+    [Fact]
+    public async Task UnreachableServerStopsAfterTenFailuresInARow()
+    {
+        using var run = new LibraryRun(15);
+        run.Respond = (_, _) => throw new HttpRequestException("Connection refused");
+        await run.RunAsync();
+        Assert.Equal("stopped", run.Status.Outcome);
+        Assert.Equal(ChapterSync.MaxConsecutiveFailures, run.Status.Requests);
+        Assert.Contains("in a row", run.Status.Message);
+    }
+
+    [Fact]
+    public async Task TimeoutsCountAsFailuresNotCancellation()
+    {
+        using var run = new LibraryRun(3);
+        run.Respond = (item, _) => item == 0 ? throw new TaskCanceledException("timeout") : NotFound;
+        await run.RunAsync();
+        Assert.Equal("completed", run.Status.Outcome);
+        Assert.Equal(1, run.Status.Counts["failed"]);
+        Assert.Contains("did not answer in time", run.Status.Errors.Single());
+    }
+
+    [Fact]
+    public async Task ARedirectStopsTheRunWithTheAddressToUse()
+    {
+        using var run = new LibraryRun(3);
+        run.Respond = (_, _) => (HttpStatusCode.PermanentRedirect, string.Empty);
+        run.Location = new Uri("https://chapterdb.example/v1/match");
+        var error = await Assert.ThrowsAsync<ChapterDbConfigException>(run.RunAsync);
+        Assert.Contains("https://chapterdb.example", error.Message);
+        Assert.Single(run.Requests);
+    }
+
+    [Fact]
+    public async Task ExhaustedMonthlyAllowanceStopsLookupsAtOnce()
+    {
+        using var run = new LibraryRun(4);
+        run.Respond = (_, _) => (HttpStatusCode.TooManyRequests, "{}");
+        run.LimitScope = "month";
+        await run.RunAsync();
+        Assert.Equal("stopped", run.Status.Outcome);
+        Assert.Single(run.Requests);
+    }
+
+    [Fact]
+    public async Task TheSameFileTwiceInARunIsLookedUpOnce()
+    {
+        using var run = new LibraryRun(2, sameFile: true);
+        run.Respond = (_, _) => NotFound;
+        await run.RunAsync();
+        Assert.Single(run.Requests);
+        Assert.Equal(1, run.Client.Reused);
+    }
+
+    [Fact]
+    public async Task ItemsRemovedFromTheLibraryAreForgottenAfterACompleteRun()
+    {
+        using var run = new LibraryRun(3);
+        run.Respond = (_, _) => NotFound;
+        await run.RunAsync();
+        Assert.Equal(3, PluginState.Load(run.Folder).Files.Count);
+
+        run.Items.RemoveAt(0);
+        run.Now += TimeSpan.FromDays(1);
+        await run.RunAsync();
+        Assert.Equal(2, PluginState.Load(run.Folder).Files.Count);
+    }
+
+    [Fact]
+    public async Task SkipMarkersForOwnChaptersAreLookedUpAfterFilesThatNeedChapters()
+    {
+        using var run = new LibraryRun(2);
+        // The first item has chapters of its own; the second has none.
+        run.Chapters[run.Items[0].Id] = [At(0, "Opening"), At(50, "Finale")];
+        run.Respond = (item, _) => item == 0 ? ExactMatch : NotFound;
+        await run.RunAsync();
+
+        Assert.Equal([1, 0], run.Requests.Select(r => r.Item).ToArray());
+        var own = PluginState.Load(run.Folder).Files[run.Items[0].Id.ToString("N")];
+        Assert.NotNull(own.MarkerSet);
+        Assert.Equal(2, own.SkipSegments!.Length);
+        Assert.Equal("Opening", run.Chapters[run.Items[0].Id][0].Name); // untouched
+        Assert.Equal(2, SkipSegmentProvider.ToSegments(run.Items[0].Id, own).Count);
+        Assert.Equal(1, run.Status.Counts["skip markers for own chapters"]);
+    }
+
+    [Fact]
+    public async Task OwnChapterMarkerLookupsNeverAskForApproximateMatches()
+    {
+        using var run = new LibraryRun(1);
+        run.Chapters[run.Items[0].Id] = [At(0, "Opening"), At(50, "Finale")];
+        run.Respond = (_, _) => NotFound;
+        await run.RunAsync();
+        Assert.False(run.Requests.Single().Body.GetProperty("allow_approximate").GetBoolean());
+    }
+
+    [Fact]
+    public async Task TurningOffOwnChapterMarkersRemovesThem()
+    {
+        using var run = new LibraryRun(1);
+        run.Chapters[run.Items[0].Id] = [At(0, "Opening"), At(50, "Finale")];
+        run.Respond = (_, _) => ExactMatch;
+        await run.RunAsync();
+        Assert.NotNull(PluginState.Load(run.Folder).Files.Single().Value.MarkerSet);
+
+        run.Config.SkipMarkersForOwnChapters = false;
+        await run.RunAsync();
+        var record = PluginState.Load(run.Folder).Files.Single().Value;
+        Assert.Null(record.MarkerSet);
+        Assert.Empty(SkipSegmentProvider.ToSegments(run.Items[0].Id, record));
+        Assert.Single(run.Requests);
+    }
+
+    [Fact]
+    public async Task StatusHoldsCountsAndQuotaButNeitherKeyNorPaths()
+    {
+        using var run = new LibraryRun(2);
+        run.Respond = (item, _) => item == 0 ? ExactMatch : (HttpStatusCode.OK, "{broken");
+        await run.RunAsync();
+        run.Status.Save(run.Folder);
+        string saved = File.ReadAllText(RunStatus.PathIn(run.Folder));
+        Assert.DoesNotContain(Key, saved);
+        Assert.DoesNotContain(run.Folder.Replace("\\", "\\\\"), saved);
+        Assert.DoesNotContain("fixture-", saved);
+        Assert.Equal(480, run.Status.Quota?.Remaining);
+        Assert.Equal(1, run.Status.ChargedLookups);
+    }
+
+    [Fact]
+    public async Task UnreadableStateFallsBackToTheBackupAndSaysSo()
+    {
+        using var run = new LibraryRun(1);
+        run.Respond = (_, _) => NotFound;
+        await run.RunAsync();
+        run.Now += TimeSpan.FromDays(2);
+        await run.RunAsync(); // the start of this run backs up the good state
+        File.WriteAllText(Path.Combine(run.Folder, "state.json"), "{ truncated");
+
+        var state = PluginState.Load(run.Folder);
+        Assert.Single(state.Files);
+        Assert.Contains("backup", state.LoadProblem);
+        Assert.True(File.Exists(Path.Combine(run.Folder, "state.json.corrupt")));
+    }
+
+    private static (HttpStatusCode, string) NotFound => (HttpStatusCode.NotFound, """{"detail":"No chapters for this file"}""");
+
+    private static (HttpStatusCode, string) ExactMatch => (HttpStatusCode.OK,
+        """{"match":"exact","scale":1.0,"target_compatibility":"exact","confidence":"exact","source_revision":2,"source":{"id":4},"chapter_set":{"id":77,"status":"verified"},"chapters":[{"kind":"intro","start_ms":5000,"end_ms":15000},{"kind":"credits","start_ms":80000,"end_ms":89000}]}""");
+
+    private static ChapterInfo At(long seconds, string? name) =>
+        new() { StartPositionTicks = seconds * TimeSpan.TicksPerSecond, Name = name };
+
+    private sealed class LibraryRun : HttpMessageHandler
+    {
+        private readonly HttpClient _http;
+        private readonly ChapterSync _sync;
+
+        public LibraryRun(int count, bool sameFile = false)
+        {
+            Directory.CreateDirectory(Folder);
+            for (int i = 0; i < count; i++)
+            {
+                string path = Path.Combine(Folder, $"fixture-{(sameFile ? 0 : i)}.mkv");
+                var bytes = new byte[256];
+                bytes[0] = (byte)(sameFile ? 0 : i + 1);
+                File.WriteAllBytes(path, bytes);
+                var item = new Movie { Id = Guid.NewGuid(), Path = path, Name = $"Fixture {i}", RunTimeTicks = (90 + (sameFile ? 0 : i)) * TimeSpan.TicksPerSecond };
+                item.ProviderIds["Tmdb"] = sameFile ? "100" : (100 + i).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                Items.Add(item);
+            }
+
+            _http = new HttpClient(this, disposeHandler: false);
+            var access = new JellyfinAccess(new Library(Items), new object(), new JellyfinAccessTests.ChapterManager(Chapters));
+            _sync = new ChapterSync(access, new FixedClientFactory(_http), NullLogger.Instance, () => 30, () => "Chapter {0}",
+                (_, _) => Task.FromResult(new MediaInfo { Chapters = [], MediaStreams = [new MediaStream { Type = MediaStreamType.Video }] }),
+                () => Now);
+        }
+
+        public string Folder { get; } = Path.Combine(Path.GetTempPath(), "chapterdb-run-test-" + Guid.NewGuid());
+        public List<BaseItem> Items { get; } = [];
+        public Dictionary<Guid, IReadOnlyList<ChapterInfo>> Chapters { get; } = new();
+        public PluginConfiguration Config { get; } = new();
+        public Func<int, JsonElement, (HttpStatusCode Status, string Body)> Respond { get; set; } = (_, _) => NotFound;
+        public Uri? Location { get; set; }
+        public string? LimitScope { get; set; }
+        public List<(int Item, JsonElement Body)> Requests { get; } = [];
+        public DateTimeOffset Now { get; set; } = new(2026, 6, 1, 0, 0, 0, TimeSpan.Zero);
+        public RunStatus Status { get; private set; } = new();
+        public ChapterDbClient Client { get; private set; } = null!;
+
+        public async Task RunAsync()
+        {
+            Status = new RunStatus { Outcome = "running" };
+            Client = new ChapterDbClient(_http, Config.ApiUrl, Key);
+            try
+            {
+                await _sync.RunLockedAsync(Client, Folder, Config, Status, new Progress<double>(), CancellationToken.None);
+            }
+            finally
+            {
+                Status.Requests = Client.Requests;
+                Status.ChargedLookups = Client.ChargedLookups;
+                Status.Quota = Client.Quota;
+            }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _http.Dispose();
+                Directory.Delete(Folder, recursive: true);
+            }
+
+            base.Dispose(disposing);
+        }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
+            var element = body.RootElement.Clone();
+            // Items are told apart by their running time (90 s + index).
+            int item = (int)(element.GetProperty("duration_ms").GetInt64() / 1000) - 90;
+            Requests.Add((item, element));
+            var (status, text) = Respond(item, element);
+            var reply = new HttpResponseMessage(status) { Content = new StringContent(text, Encoding.UTF8, "application/json") };
+            reply.Headers.Add("X-RateLimit-Limit", "500");
+            reply.Headers.Add("X-RateLimit-Remaining", "480");
+            if (Location is not null)
+            {
+                reply.Headers.Location = Location;
+            }
+
+            if (LimitScope is not null)
+            {
+                reply.Headers.Add("X-RateLimit-Scope", LimitScope);
+            }
+
+            return reply;
+        }
+    }
+
+    private sealed class Library(List<BaseItem> items)
+    {
+        public IReadOnlyList<BaseItem> GetItemList(InternalItemsQuery query) => items.ToList();
+        public BaseItem? GetItemById(Guid id) => items.FirstOrDefault(i => i.Id == id);
+    }
+
+    private sealed class FixedClientFactory(HttpClient client) : IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => client;
+    }
+}

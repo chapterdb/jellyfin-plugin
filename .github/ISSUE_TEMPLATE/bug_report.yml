@@ -9,7 +9,7 @@ body:
         **Never paste your API key.**
   - type: input
     id: plugin
-    attributes: { label: Plugin version, description: "Dashboard → Plugins (e.g. 0.6.1.12)" }
+    attributes: { label: Plugin version, description: "Dashboard → Plugins (e.g. 0.7.0.12)" }
     validations: { required: true }
   - type: input
     id: jellyfin

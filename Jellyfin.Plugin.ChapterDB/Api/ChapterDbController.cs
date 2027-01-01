@@ -11,21 +11,23 @@ using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.ChapterDB.Api;
 
-/// <summary>The suggestions page's API (Dashboard → Plugins → ChapterDB). Administrators only.
-/// Everything here works on the plugin's local state and this server's chapters; nothing is
-/// sent to ChapterDB.</summary>
+/// <summary>The settings page's API (Dashboard → Plugins → ChapterDB). Administrators only.
+/// Suggestions, undo and status work on the plugin's local state and this server's chapters; only
+/// TestConnection contacts ChapterDB (GET /v1/keys/current, which uses no allowance).</summary>
 [ApiController]
 [Route("ChapterDB")]
 [Authorize(Policy = "RequiresElevation")]
 public sealed class ChapterDbController : ControllerBase
 {
     private readonly ChapterSync _sync;
+    private readonly IHttpClientFactory _httpClientFactory;
 
     public ChapterDbController(ILibraryManager libraryManager, IItemRepository itemRepository, IChapterManager chapterManager,
         IHttpClientFactory httpClientFactory, ILogger<ChapterDbController> logger,
         IServerConfigurationManager serverConfiguration, ILocalizationManager localization, IMediaEncoder encoder,
         IMediaSegmentManager segmentManager)
     {
+        _httpClientFactory = httpClientFactory;
         _sync = new ChapterSync(libraryManager, itemRepository, chapterManager, httpClientFactory, logger,
             serverConfiguration, localization, encoder, segmentManager);
     }
@@ -47,6 +49,40 @@ public sealed class ChapterDbController : ControllerBase
 
     [HttpPost("Applied/{itemId}/Undo")]
     public Task<ActionResult<Outcome>> Undo(string itemId) => Decide(() => _sync.UndoAsync(Folder, itemId));
+
+    /// <summary>Checks the URL and key. Values left empty fall back to the saved ones, so the page can
+    /// test a key before saving it. The key is never sent back.</summary>
+    [HttpPost("TestConnection")]
+    public async Task<ActionResult<ConnectionResult>> TestConnection([FromBody] ConnectionTest? body, CancellationToken ct)
+    {
+        var config = Plugin.Instance?.Configuration ?? new Configuration.PluginConfiguration();
+        string? url = string.IsNullOrWhiteSpace(body?.ApiUrl) ? config.ApiUrl : body.ApiUrl;
+        string? key = string.IsNullOrWhiteSpace(body?.ApiKey) ? config.ApiKey : body.ApiKey.Trim();
+        using var http = _httpClientFactory.CreateClient(PluginServiceRegistrator.HttpClientName);
+        return Ok(await ConnectionCheck.RunAsync(http, url, key, config, ct).ConfigureAwait(false));
+    }
+
+    /// <summary>The last run, the last allowance headers ChapterDB sent, and the estimated monthly use.</summary>
+    [HttpGet("Status")]
+    public ActionResult<StatusView> Status()
+    {
+        var config = Plugin.Instance?.Configuration ?? new Configuration.PluginConfiguration();
+        var state = StateSnapshot.For(Folder);
+        var estimate = ConnectionCheck.Estimate(state.AsState(), config.CorrectionCheckDays);
+        return Ok(new StatusView(RunStatus.Load(Folder), estimate, config.HasApiKey,
+            string.IsNullOrWhiteSpace(config.ApiUrl) ? null : config.ApiUrl));
+    }
+
+    /// <summary>Replaces the saved API key, or removes it when the key is empty.</summary>
+    [HttpPost("ApiKey")]
+    public ActionResult<Outcome> SetApiKey([FromBody] ConnectionTest? body)
+    {
+        var plugin = Plugin.Instance ?? throw new InvalidOperationException("The ChapterDB plugin is not loaded.");
+        plugin.SetApiKey(body?.ApiKey);
+        return Ok(new Outcome(plugin.Configuration.HasApiKey ? "API key saved." : "API key removed."));
+    }
+
+    public sealed record ConnectionTest(string? ApiUrl, string? ApiKey);
 
     public sealed record Outcome(string Message);
 

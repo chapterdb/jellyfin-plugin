@@ -1,6 +1,58 @@
 # ChapterDB plugin changelog
 
-## 0.6.1 (unreleased; 0.6.1.10, 0.6.1.11, 0.6.1.12)
+## 0.7.0 (unreleased; 0.7.0.10, 0.7.0.11, 0.7.0.12)
+
+First release from the standalone public repository. Includes everything listed
+under 0.6.1, which was never published.
+
+**Allowance use**
+- **Matched files are checked for corrections monthly, not daily.** New setting
+  *Check matched files for corrections*: every week, every month (default), every
+  3 months, or only when the file changes. Each lookup that returns chapters uses
+  one unit of the account's allowance, so 0.6 used about 30 units a month for every
+  matched file (a free account could keep about 16 matched files up to date); with
+  the monthly default it is about 1 (about 450 to 500 files on the same allowance).
+  Suggestions follow the same schedule. New files are still looked up at once, and
+  a changed file or changed lookup settings still cause a fresh lookup.
+- Identical lookups in one run (the same file in two libraries) are sent once.
+- The settings page shows the last run, the allowance ChapterDB reported
+  (`X-RateLimit-*` headers) and an estimate of monthly use.
+
+**Fixes**
+- Fixed the plugin failing to load on real Jellyfin servers
+  (`AmbiguousMatchException` on `GetItemById`; the plugin showed as Malfunctioned).
+- A host name without a scheme now means **https**, and new installs point at
+  `https://chapterdb.net`. An empty saved URL becomes the public service once.
+  Plain `http://` URLs still work for servers on your own network; the connection
+  test warns about them.
+- A redirect (e.g. http to https) now stops the run with a message naming the
+  address to use, instead of failing every item with "HTTP 308". Redirects are still
+  never followed, so the API key is never sent to another address.
+- One failed lookup (server error, timeout, malformed answer) no longer ends the
+  whole run: the item is skipped and the run goes on. After 10 failures in a row the
+  run stops and the next one carries on. Requests time out after 30 seconds; server
+  errors are retried after 2, 4 and 8 seconds.
+- Files with chapters of their own can now get ChapterDB's skip markers (new
+  option, on by default): intro, credits, recap and preview segments for that exact
+  file, without touching the chapters. These lookups run after all others. An exact
+  match that has only skip markers now gives segments too (it used to count as a miss).
+- An unreadable `state.json` is kept as `state.json.corrupt` and the backup from the
+  start of the previous run is used; the problem is logged and shown on the settings
+  page. Items removed from the library are forgotten after a complete run. The state
+  is saved every 30 seconds during a run instead of every 100 items.
+- The User-Agent carries the real plugin version.
+
+**Settings page**
+- Redesigned in Jellyfin's own style: Connection, mode, lookups and allowance, skip
+  markers, contributing, status, suggestions and undo.
+- **Test connection** checks the URL and key with ChapterDB's free key check
+  (`GET /v1/keys/current`, uses no allowance) and shows the account, the key's
+  scopes, the remaining allowance and warnings (no "read" scope, no "submit" scope
+  while contributing, unencrypted http).
+- The API key is **write-only** in the dashboard: it is saved on the server but never
+  sent back to a browser. A saved key can be replaced or removed.
+
+## 0.6.1 (never published; superseded by 0.7.0)
 
 - **Only exact matches are applied automatically.** Chapters from another copy
   of the title (runtime or PAL matches, reviewed or not) are no longer applied
@@ -34,7 +86,7 @@
   then every 30 days while the file stays unchanged (spread by up to 10% per
   file), instead of every day. A match, a changed file or changed lookup
   settings start again at a day. Skip-marker-only answers count as misses.
-  Files with chapters from ChapterDB are still rechecked daily.
+  Files with chapters from ChapterDB are still rechecked daily (changed in 0.7.0).
 - Shared chapters now say they were read from the file's own chapter track
   (`source_kind: embedded`), so ChapterDB can record where the names came from.
   Files already shared are not sent again: the record of what was shared hashes

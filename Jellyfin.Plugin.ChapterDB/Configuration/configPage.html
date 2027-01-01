@@ -5,74 +5,134 @@
     <title>ChapterDB</title>
 </head>
 <body>
-    <div id="ChapterDBConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-checkbox">
+    <div id="ChapterDBConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-checkbox,emby-select">
         <div data-role="content">
             <div class="content-primary">
+                <style>
+                    #ChapterDBConfigPage .cdbStatus { display: flex; flex-wrap: wrap; gap: 1em; margin: 1em 0; }
+                    #ChapterDBConfigPage .cdbTile { flex: 1 1 12em; padding: .8em 1em; border-radius: .3em; background: rgba(128,128,128,.12); }
+                    #ChapterDBConfigPage .cdbTile b { display: block; font-size: 1.4em; font-weight: 500; margin-top: .2em; }
+                    #ChapterDBConfigPage .cdbResult { margin: .8em 0; padding: .8em 1em; border-radius: .3em; border-left: .3em solid transparent; background: rgba(128,128,128,.12); }
+                    #ChapterDBConfigPage .cdbResult.ok { border-left-color: #4caf50; }
+                    #ChapterDBConfigPage .cdbResult.bad { border-left-color: #f44336; }
+                    #ChapterDBConfigPage .cdbResult ul { margin: .4em 0 0; padding-left: 1.2em; }
+                    #ChapterDBConfigPage .cdbButtons { display: flex; flex-wrap: wrap; gap: .5em; }
+                    #ChapterDBConfigPage .cdbButtons .emby-button { margin: 0; }
+                    #ChapterDBConfigPage .cdbCard { padding: 1em; margin-bottom: 1em; border-radius: .3em; background: rgba(128,128,128,.08); }
+                    #ChapterDBConfigPage table.detailTable { width: 100%; border-collapse: collapse; margin: .6em 0; }
+                    #ChapterDBConfigPage table.detailTable td, #ChapterDBConfigPage table.detailTable th { text-align: left; padding: .3em .5em; border-bottom: 1px solid rgba(128,128,128,.25); vertical-align: top; }
+                </style>
                 <form id="ChapterDBConfigForm">
-                    <h2>ChapterDB</h2>
-                    <p>Runs after each library scan and daily
-                       (Dashboard &rarr; Scheduled Tasks &rarr; "Fetch chapters from ChapterDB").</p>
-                    <div class="inputContainer">
-                        <label class="inputLabel inputLabelUnfocused" for="ApiUrl">ChapterDB URL</label>
-                        <input id="ApiUrl" name="ApiUrl" type="url" is="emby-input" placeholder="https://chapterdb.example.com" />
+                    <div class="verticalSection">
+                        <h2 class="sectionTitle">ChapterDB</h2>
+                        <p class="fieldDescription">Fills missing chapters and skip markers (intro, credits, recap, preview) from
+                            <a is="emby-linkbutton" class="button-link" href="https://chapterdb.net" target="_blank" rel="noopener">ChapterDB</a>,
+                            and can share the chapters of your own files. Runs after each library scan and daily
+                            (Dashboard &rarr; Scheduled Tasks &rarr; "Fetch chapters from ChapterDB").
+                            Chapters you or your files provide are never replaced.</p>
                     </div>
-                    <div class="inputContainer">
-                        <label class="inputLabel inputLabelUnfocused" for="ApiKey">API key</label>
-                        <input id="ApiKey" name="ApiKey" type="password" is="emby-input" autocomplete="off" />
-                        <div class="fieldDescription">Create one on your ChapterDB account page. Use read for enrichment, submit for contributions, or both for combined scans.</div>
+
+                    <div class="verticalSection">
+                        <h2 class="sectionTitle">Connection</h2>
+                        <div class="inputContainer">
+                            <input id="ApiUrl" name="ApiUrl" type="text" is="emby-input" label="ChapterDB URL" placeholder="https://chapterdb.net" autocomplete="off" />
+                            <div class="fieldDescription">The public service is https://chapterdb.net. A host name without http:// or https:// uses https.</div>
+                        </div>
+                        <div class="inputContainer">
+                            <input id="ApiKey" name="ApiKey" type="password" is="emby-input" label="API key" autocomplete="new-password" />
+                            <div class="fieldDescription" id="keyState">Create a key on your ChapterDB account page: "read" to fill chapters, "submit" to contribute.</div>
+                        </div>
+                        <div class="cdbButtons">
+                            <button is="emby-button" type="button" id="TestConnection" class="raised emby-button"><span>Test connection</span></button>
+                            <button is="emby-button" type="button" id="RemoveKey" class="raised emby-button" hidden><span>Remove saved key</span></button>
+                        </div>
+                        <div id="connectionResult" class="cdbResult" hidden aria-live="polite"></div>
                     </div>
-                    <div class="inputContainer">
-                        <label for="SyncMode">Synchronization mode</label>
-                        <select id="SyncMode" name="SyncMode" class="emby-select" aria-describedby="modeHelp">
-                            <option value="enrich">Enrich library only</option>
-                            <option value="share">Contribute only</option>
-                            <option value="both">Contribute and enrich</option>
-                        </select>
-                        <div id="modeHelp" class="fieldDescription">Enrichment fills missing chapters and checks for corrections.
-                            Matches use read units and unsuccessful file lookups have a separate daily limit.
-                            Contribute only sends eligible local chapters without looking up or changing local chapters.</div>
-                    </div>
-                    <div class="checkboxContainer checkboxContainer-withDescription">
-                        <label class="emby-checkbox-label">
-                            <input id="AllowApproximateMatches" name="AllowApproximateMatches" type="checkbox" is="emby-checkbox" />
-                            <span>Allow approximate chapter matches</span>
-                        </label>
-                        <div class="fieldDescription checkboxFieldDescription">Ask ChapterDB for chapters from other copies of the title (same runtime or PAL speed). They are not applied unless you allow it below: different edits can share a runtime, and about 28% of these matches had a different chapter layout in ChapterDB's tests. Only exact matches for your own file are applied automatically.</div>
-                    </div>
-                    <div class="checkboxContainer checkboxContainer-withDescription">
-                        <label class="emby-checkbox-label">
-                            <input id="AutoApplyHighConfidence" name="AutoApplyHighConfidence" type="checkbox" is="emby-checkbox" />
-                            <span>Advanced: also apply high-confidence approximate matches</span>
-                        </label>
-                        <div class="fieldDescription checkboxFieldDescription">Off by default, and needs "Allow approximate chapter matches" on. Applies approximate matches only when ChapterDB rates them high confidence (another copy with the same runtime and chapter layout, corroborated, and no conflicting copy). They were right about 88% of the time in ChapterDB's tests, so roughly 1 in 8 may still be out of sync. Turning this off only stops new ones: files keep chapters already applied until ChapterDB's answer changes (your original chapters come back when ChapterDB withdraws a match). To take them out now, use Undo on the Applied list. Lower-confidence matches are never applied.</div>
-                    </div>
-                    <div class="checkboxContainer checkboxContainer-withDescription">
-                        <label class="emby-checkbox-label">
-                            <input id="IncludePending" name="IncludePending" type="checkbox" is="emby-checkbox" />
-                            <span>Include pending chapter sets</span>
-                        </label>
-                        <div class="fieldDescription checkboxFieldDescription">On by default. Pending sets have yet to collect enough confirmations; verified sets are always preferred. Turn off to use only verified sets.</div>
-                    </div>
-                    <div id="sharingDetails">
-                        <div class="fieldDescription">
-                            When contributing, eligible local chapters are submitted so others with the
-                            same release get them. Only chapter times and names, the file fingerprint (from 128 KB of
-                            the file), its size and length, the title IDs, and a source/edition label such as
-                            "bluray" or "Extended" are sent. Never file names, paths, or anything about your users.
-                            Needs the "submit" scope on the API key. Chapters this plugin got from ChapterDB are
-                            never sent back.
+
+                    <div class="verticalSection">
+                        <h2 class="sectionTitle">What the plugin does</h2>
+                        <div class="selectContainer">
+                            <select is="emby-select" id="SyncMode" name="SyncMode" label="Mode" aria-describedby="modeHelp">
+                                <option value="enrich">Fill my library from ChapterDB</option>
+                                <option value="both">Fill my library and contribute my chapters</option>
+                                <option value="share">Only contribute my chapters</option>
+                            </select>
+                            <div id="modeHelp" class="fieldDescription">Filling adds chapters to files that have none (or only Jellyfin's generated
+                                "Chapter 1, 2, 3") and keeps them up to date. Contributing sends the chapters of your own files to ChapterDB, so others
+                                with the same release get them; it is off unless you choose it.</div>
                         </div>
                     </div>
+
+                    <div class="verticalSection" id="lookupSection">
+                        <h2 class="sectionTitle">Lookups and allowance</h2>
+                        <div class="selectContainer">
+                            <select is="emby-select" id="CorrectionCheckDays" name="CorrectionCheckDays" label="Check matched files for corrections">
+                                <option value="7">Every week</option>
+                                <option value="30">Every month (recommended)</option>
+                                <option value="90">Every 3 months</option>
+                                <option value="0">Only when the file changes</option>
+                            </select>
+                            <div class="fieldDescription">Every lookup that returns chapters uses one unit of your ChapterDB allowance, so this sets most of the
+                                plugin's monthly use. New files are always looked up at once. Files ChapterDB has nothing for are tried again after 1, 3, 7,
+                                14 and then every 30 days, and those lookups use no units (within a daily allowance).</div>
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="IncludePending" name="IncludePending" type="checkbox" is="emby-checkbox" />
+                                <span>Include pending chapter sets</span>
+                            </label>
+                            <div class="fieldDescription checkboxFieldDescription">On by default. Pending sets have yet to collect enough confirmations; verified sets are always preferred. Turn off to use only verified sets.</div>
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="AllowApproximateMatches" name="AllowApproximateMatches" type="checkbox" is="emby-checkbox" />
+                                <span>Suggest chapters from other copies of a title</span>
+                            </label>
+                            <div class="fieldDescription checkboxFieldDescription">Chapters from another copy with the same running time (or at PAL speed) are offered as suggestions below, for you to compare and accept. Different edits can share a running time: about 28% of these matches had a different chapter layout in ChapterDB's tests. Only exact matches for your own file are applied without asking.</div>
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="AutoApplyHighConfidence" name="AutoApplyHighConfidence" type="checkbox" is="emby-checkbox" />
+                                <span>Advanced: apply high-confidence approximate matches without asking</span>
+                            </label>
+                            <div class="fieldDescription checkboxFieldDescription">Off by default; needs the option above. Applies approximate matches only when ChapterDB rates them high confidence (corroborated, with no conflicting copy). They were right about 88% of the time in ChapterDB's tests, so roughly 1 in 8 may be out of sync. Turning this off stops new ones; use Undo below to remove those already applied.</div>
+                        </div>
+                    </div>
+
+                    <div class="verticalSection" id="markerSection">
+                        <h2 class="sectionTitle">Skip markers</h2>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="SkipMarkersForOwnChapters" name="SkipMarkersForOwnChapters" type="checkbox" is="emby-checkbox" />
+                                <span>Add skip markers to files that have their own chapters</span>
+                            </label>
+                            <div class="fieldDescription checkboxFieldDescription">Files with chapters of their own keep them. With this on, ChapterDB's intro, credits, recap and preview markers for that exact file are still added as Jellyfin media segments (skip buttons in clients that support them). These lookups run after all others, so they never use the allowance before files that need chapters. Files that get their chapters from ChapterDB always get its markers.</div>
+                        </div>
+                    </div>
+
+                    <div class="verticalSection" id="sharingDetails">
+                        <h2 class="sectionTitle">Contributing</h2>
+                        <div class="fieldDescription">Sent for each eligible file: chapter times and names, the file fingerprint (from 128 KB of the file), its size and
+                            length, the title IDs, and a source/edition label such as "bluray" or "Extended". Never file names, paths, or anything about
+                            your users. Needs the "submit" scope. Chapters this plugin got from ChapterDB are never sent back.</div>
+                    </div>
+
                     <div>
                         <button is="emby-button" type="submit" class="raised button-submit block emby-button"><span>Save</span></button>
                     </div>
                 </form>
+
+                <div class="verticalSection" id="chapterdbStatus">
+                    <h2 class="sectionTitle">Status</h2>
+                    <div id="statusBox"><p>Loading…</p></div>
+                </div>
+
                 <div class="verticalSection" id="chapterdbSuggestions">
                     <h2 class="sectionTitle">Suggestions waiting for you</h2>
                     <div class="fieldDescription">Matches that were not applied automatically: chapters from another copy of the
                         title. Compare them with the item's current chapters before accepting. Rejecting keeps this suggestion
-                        away until ChapterDB's chapters for it change. Chapters you or your files provided are never replaced;
-                        suggestions only exist for items with no chapters, Jellyfin's generated ones, or ChapterDB's own.</div>
+                        away until ChapterDB's chapters for it change. Suggestions only exist for items with no chapters,
+                        Jellyfin's generated ones, or ChapterDB's own.</div>
                     <div id="suggestionList"><p>Loading…</p></div>
                 </div>
                 <div class="verticalSection" id="chapterdbApplied">
@@ -85,38 +145,143 @@
         </div>
         <script type="text/javascript">
             (function () {
-                var ChapterDBConfig = { pluginUniqueId: '108c71eb-b0db-4a22-96e5-125287d8bb3c' };
+                var pluginId = '108c71eb-b0db-4a22-96e5-125287d8bb3c';
+                var page = document.querySelector('#ChapterDBConfigPage');
+                function $(selector) { return page.querySelector(selector); }
 
-                var mode = document.querySelector('#SyncMode');
-                function showMode() {
-                    document.querySelector('#AllowApproximateMatches').disabled = mode.value === 'share';
-                    document.querySelector('#AutoApplyHighConfidence').disabled = mode.value === 'share';
-                    document.querySelector('#IncludePending').disabled = mode.value === 'share';
-                    document.querySelector('#sharingDetails').hidden = mode.value === 'enrich';
-                }
-                mode.addEventListener('change', showMode);
-
-                document.querySelector('#ChapterDBConfigPage').addEventListener('pageshow', function () {
-                    Dashboard.showLoadingMsg();
-                    ApiClient.getPluginConfiguration(ChapterDBConfig.pluginUniqueId).then(function (config) {
-                        document.querySelector('#ApiUrl').value = config.ApiUrl || '';
-                        document.querySelector('#ApiKey').value = config.ApiKey || '';
-                        document.querySelector('#AllowApproximateMatches').checked = !!config.AllowApproximateMatches;
-                        document.querySelector('#AutoApplyHighConfidence').checked = !!config.AutoApplyHighConfidence;
-                        document.querySelector('#IncludePending').checked = !!config.IncludePending;
-                        mode.value = config.ShareChapters ? (config.EnrichLibrary === false ? 'share' : 'both') : 'enrich';
-                        showMode();
-                        Dashboard.hideLoadingMsg();
-                    });
-                });
-
-                // ---- suggestions and undo (text only: names come from ChapterDB and are never treated as HTML)
+                // Text only: names and messages are never treated as HTML.
                 function el(tag, text, cls) {
                     var e = document.createElement(tag);
                     if (text !== undefined && text !== null) { e.textContent = String(text); }
                     if (cls) { e.className = cls; }
                     return e;
                 }
+                function when(iso) { return iso ? new Date(iso).toLocaleString() : '—'; }
+
+                var mode = $('#SyncMode');
+                function showMode() {
+                    var share = mode.value === 'share';
+                    ['#AllowApproximateMatches', '#AutoApplyHighConfidence', '#IncludePending', '#CorrectionCheckDays', '#SkipMarkersForOwnChapters']
+                        .forEach(function (s) { $(s).disabled = share; });
+                    $('#lookupSection').style.opacity = share ? '.5' : '';
+                    $('#markerSection').style.opacity = share ? '.5' : '';
+                    $('#sharingDetails').hidden = mode.value === 'enrich';
+                    $('#AutoApplyHighConfidence').disabled = share || !$('#AllowApproximateMatches').checked;
+                }
+                mode.addEventListener('change', showMode);
+                $('#AllowApproximateMatches').addEventListener('change', showMode);
+
+                var hasKey = false;
+                function showKeyState() {
+                    $('#keyState').textContent = hasKey
+                        ? 'A key is saved (it is not shown). Type a new one to replace it.'
+                        : 'No key saved. Create one on your ChapterDB account page: "read" to fill chapters, "submit" to contribute.';
+                    $('#RemoveKey').hidden = !hasKey;
+                }
+
+                function loadConfig() {
+                    Dashboard.showLoadingMsg();
+                    return ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                        $('#ApiUrl').value = config.ApiUrl || '';
+                        $('#ApiKey').value = '';
+                        hasKey = !!config.HasApiKey;
+                        showKeyState();
+                        $('#AllowApproximateMatches').checked = !!config.AllowApproximateMatches;
+                        $('#AutoApplyHighConfidence').checked = !!config.AutoApplyHighConfidence;
+                        $('#IncludePending').checked = !!config.IncludePending;
+                        $('#SkipMarkersForOwnChapters').checked = config.SkipMarkersForOwnChapters !== false;
+                        $('#CorrectionCheckDays').value = String(config.CorrectionCheckDays === undefined ? 30 : config.CorrectionCheckDays);
+                        mode.value = config.ShareChapters ? (config.EnrichLibrary === false ? 'share' : 'both') : 'enrich';
+                        showMode();
+                        Dashboard.hideLoadingMsg();
+                    }, function () { Dashboard.hideLoadingMsg(); });
+                }
+
+                function post(url, body) {
+                    return ApiClient.ajax({
+                        type: 'POST', url: ApiClient.getUrl(url), dataType: 'json',
+                        contentType: 'application/json', data: JSON.stringify(body || {})
+                    });
+                }
+
+                // ---- connection test (GET /v1/keys/current on ChapterDB: uses no allowance)
+                $('#TestConnection').addEventListener('click', function () {
+                    var box = $('#connectionResult');
+                    box.hidden = false;
+                    box.className = 'cdbResult';
+                    box.textContent = 'Testing…';
+                    post('ChapterDB/TestConnection', { ApiUrl: $('#ApiUrl').value.trim(), ApiKey: $('#ApiKey').value.trim() }).then(function (r) {
+                        box.textContent = '';
+                        box.className = 'cdbResult ' + (r.Ok ? 'ok' : 'bad');
+                        box.appendChild(el('strong', r.Ok ? 'Connected' : 'Not connected'));
+                        box.appendChild(el('div', r.Message));
+                        if (r.Url) { box.appendChild(el('div', 'Server: ' + r.Url + (r.Https ? ' (encrypted)' : ' (not encrypted)'), 'fieldDescription')); }
+                        if (r.Scopes && r.Scopes.length) { box.appendChild(el('div', 'Key scopes: ' + r.Scopes.join(', '), 'fieldDescription')); }
+                        if (r.Quota && r.Quota.Remaining !== null && r.Quota.Remaining !== undefined) {
+                            box.appendChild(el('div', 'Allowance left: ' + r.Quota.Remaining + (r.Quota.Limit ? ' of ' + r.Quota.Limit : ''), 'fieldDescription'));
+                        }
+                        if (r.Warnings && r.Warnings.length) {
+                            var list = el('ul');
+                            r.Warnings.forEach(function (w) { list.appendChild(el('li', w)); });
+                            box.appendChild(list);
+                        }
+                        if (r.Ok && $('#ApiKey').value.trim()) { box.appendChild(el('div', 'Save to keep this key.', 'fieldDescription')); }
+                    }, function () {
+                        box.className = 'cdbResult bad';
+                        box.textContent = 'The test could not run. Check that you are signed in as an administrator.';
+                    });
+                });
+
+                $('#RemoveKey').addEventListener('click', function () {
+                    if (!window.confirm('Remove the saved API key? The plugin stops looking up and sharing chapters until a new key is saved.')) { return; }
+                    post('ChapterDB/ApiKey', { ApiKey: '' }).then(function (r) {
+                        hasKey = false;
+                        showKeyState();
+                        Dashboard.alert(r && r.Message ? r.Message : 'Done.');
+                        loadStatus();
+                    });
+                });
+
+                // ---- status
+                var OUTCOME = { completed: 'Completed', stopped: 'Stopped early', cancelled: 'Cancelled', failed: 'Failed', running: 'Running', never: 'Not run yet' };
+                function tile(label, value) { var t = el('div', label, 'cdbTile'); t.appendChild(el('b', value)); return t; }
+                function loadStatus() {
+                    var box = $('#statusBox');
+                    ApiClient.getJSON(ApiClient.getUrl('ChapterDB/Status')).then(function (s) {
+                        box.textContent = '';
+                        var run = s.LastRun || {};
+                        var tiles = el('div', null, 'cdbStatus');
+                        tiles.appendChild(tile('Last run', (OUTCOME[run.Outcome] || run.Outcome || '—') + (run.FinishedAt ? ' · ' + when(run.FinishedAt) : '')));
+                        tiles.appendChild(tile('Lookups in that run', (run.ChargedLookups || 0) + ' with chapters · ' + (run.Misses || 0) + ' without'));
+                        var q = run.Quota;
+                        tiles.appendChild(tile('Allowance left', q && q.Remaining !== null && q.Remaining !== undefined
+                            ? q.Remaining + (q.Limit ? ' of ' + q.Limit : '') + (q.Window ? ' (' + q.Window + ')' : '') : 'Not known yet'));
+                        var e = s.Estimate || {};
+                        tiles.appendChild(tile('Estimated use', (e.UnitsPerMonth || 0) + ' units a month'));
+                        box.appendChild(tiles);
+                        if (!s.Configured) { box.appendChild(el('p', 'No API key is saved, so the plugin does nothing yet.', 'fieldDescription')); }
+                        if (run.Message) { box.appendChild(el('p', run.Message, 'fieldDescription')); }
+                        if (e.Explanation) { box.appendChild(el('p', e.Explanation, 'fieldDescription')); }
+                        if (run.Counts && Object.keys(run.Counts).length) {
+                            var table = el('table', null, 'detailTable');
+                            Object.keys(run.Counts).sort().forEach(function (k) {
+                                var row = el('tr');
+                                row.appendChild(el('td', k));
+                                row.appendChild(el('td', run.Counts[k]));
+                                table.appendChild(row);
+                            });
+                            box.appendChild(table);
+                        }
+                        if (run.Errors && run.Errors.length) {
+                            box.appendChild(el('p', 'Problems in the last run' + (run.Failures > run.Errors.length ? ' (first ' + run.Errors.length + ' of ' + run.Failures + ')' : '') + ':', 'fieldDescription'));
+                            var list = el('ul', null, 'fieldDescription');
+                            run.Errors.forEach(function (m) { list.appendChild(el('li', m)); });
+                            box.appendChild(list);
+                        }
+                    }, function () { box.textContent = 'Status is not available right now.'; });
+                }
+
+                // ---- suggestions and undo
                 function time(ms) {
                     var s = Math.floor(ms / 1000), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
                     return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s % 60).padStart(2, '0');
@@ -141,50 +306,52 @@
                     }
                     return table;
                 }
-                function act(url, after) {
+                function act(url) {
                     Dashboard.showLoadingMsg();
                     ApiClient.ajax({ type: 'POST', url: ApiClient.getUrl(url), dataType: 'json' }).then(function (r) {
                         Dashboard.hideLoadingMsg();
                         Dashboard.alert(r && r.Message ? r.Message : 'Done.');
-                        after();
+                        refreshLists();
                     }, function () {
                         Dashboard.hideLoadingMsg();
                         Dashboard.alert('Not possible right now. If a ChapterDB run is in progress, try again when it finishes.');
                     });
                 }
+                function button(text, primary, onClick) {
+                    var b = el('button', null, 'raised emby-button' + (primary ? ' button-submit' : ''));
+                    b.type = 'button';
+                    b.appendChild(el('span', text));
+                    b.addEventListener('click', onClick);
+                    return b;
+                }
                 function loadSuggestions() {
-                    var box = document.querySelector('#suggestionList');
+                    var box = $('#suggestionList');
                     ApiClient.getJSON(ApiClient.getUrl('ChapterDB/Suggestions')).then(function (items) {
                         box.textContent = '';
-                        if (!items.length) { box.appendChild(el('p', 'No suggestions. Exact matches are applied automatically.')); return; }
+                        if (!items.length) { box.appendChild(el('p', 'No suggestions. Exact matches are applied automatically.', 'fieldDescription')); return; }
                         items.forEach(function (s) {
-                            var card = el('div', null, 'paperList');
-                            card.style.padding = '1em';
-                            card.style.marginBottom = '1em';
+                            var card = el('div', null, 'cdbCard');
                             card.appendChild(el('h3', s.Name));
                             card.appendChild(el('p', (CONFIDENCE[s.Confidence] || 'Not rated') + ' · ' + s.Match + ' match · ChapterDB set ' + s.SetId + ' rev ' + s.Revision));
                             card.appendChild(el('p', s.Explanation, 'fieldDescription'));
                             if (s.Stale) { card.appendChild(el('p', 'The item or its chapters changed since this was offered; accepting will be refused.', 'fieldDescription')); }
                             card.appendChild(compare(s.Existing, s.Proposed));
-                            card.appendChild(el('p', 'Only the chapters are applied. Skip markers are shown for comparison and are not added as chapters.', 'fieldDescription'));
-                            var accept = el('button', 'Accept', 'raised button-submit emby-button');
-                            accept.type = 'button';
+                            card.appendChild(el('p', 'Accepting applies the chapters and the skip markers.', 'fieldDescription'));
+                            var row = el('div', null, 'cdbButtons');
+                            var accept = button('Accept', true, function () { act('ChapterDB/Suggestions/' + s.ItemId + '/Accept'); });
                             accept.disabled = s.Stale;
-                            accept.addEventListener('click', function () { act('ChapterDB/Suggestions/' + s.ItemId + '/Accept', refresh); });
-                            var reject = el('button', 'Reject', 'raised emby-button');
-                            reject.type = 'button';
-                            reject.addEventListener('click', function () { act('ChapterDB/Suggestions/' + s.ItemId + '/Reject', refresh); });
-                            card.appendChild(accept);
-                            card.appendChild(reject);
+                            row.appendChild(accept);
+                            row.appendChild(button('Reject', false, function () { act('ChapterDB/Suggestions/' + s.ItemId + '/Reject'); }));
+                            card.appendChild(row);
                             box.appendChild(card);
                         });
                     }, function () { box.textContent = 'Suggestions are not available right now.'; });
                 }
                 function loadApplied() {
-                    var box = document.querySelector('#appliedList');
+                    var box = $('#appliedList');
                     ApiClient.getJSON(ApiClient.getUrl('ChapterDB/Applied')).then(function (items) {
                         box.textContent = '';
-                        if (!items.length) { box.appendChild(el('p', 'Nothing applied yet.')); return; }
+                        if (!items.length) { box.appendChild(el('p', 'Nothing applied yet.', 'fieldDescription')); return; }
                         var table = el('table', null, 'detailTable');
                         items.forEach(function (a) {
                             var row = el('tr');
@@ -192,10 +359,7 @@
                             row.appendChild(el('td', a.Chapters + ' chapters (set ' + a.SetId + ' rev ' + a.Revision + ')'));
                             var cell = el('td');
                             if (a.CanUndo) {
-                                var undo = el('button', 'Undo', 'raised emby-button');
-                                undo.type = 'button';
-                                undo.addEventListener('click', function () { act('ChapterDB/Applied/' + a.ItemId + '/Undo', refresh); });
-                                cell.appendChild(undo);
+                                cell.appendChild(button('Undo', false, function () { act('ChapterDB/Applied/' + a.ItemId + '/Undo'); }));
                             } else {
                                 cell.textContent = 'Edited since; left alone';
                             }
@@ -205,21 +369,30 @@
                         box.appendChild(table);
                     }, function () { box.textContent = 'Not available right now.'; });
                 }
-                function refresh() { loadSuggestions(); loadApplied(); }
-                document.querySelector('#ChapterDBConfigPage').addEventListener('pageshow', refresh);
+                function refreshLists() { loadSuggestions(); loadApplied(); loadStatus(); }
 
-                document.querySelector('#ChapterDBConfigForm').addEventListener('submit', function (e) {
+                page.addEventListener('pageshow', function () { loadConfig(); refreshLists(); });
+
+                $('#ChapterDBConfigForm').addEventListener('submit', function (e) {
                     e.preventDefault();
                     Dashboard.showLoadingMsg();
-                    ApiClient.getPluginConfiguration(ChapterDBConfig.pluginUniqueId).then(function (config) {
-                        config.ApiUrl = document.querySelector('#ApiUrl').value.trim();
-                        config.ApiKey = document.querySelector('#ApiKey').value.trim();
-                        config.AllowApproximateMatches = document.querySelector('#AllowApproximateMatches').checked;
-                        config.AutoApplyHighConfidence = document.querySelector('#AutoApplyHighConfidence').checked;
-                        config.IncludePending = document.querySelector('#IncludePending').checked;
+                    ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                        config.ApiUrl = $('#ApiUrl').value.trim();
+                        // Write-only: a typed key replaces the saved one; an empty field keeps it.
+                        var key = $('#ApiKey').value.trim();
+                        if (key) { config.ApiKey = key; } else { delete config.ApiKey; }
+                        config.AllowApproximateMatches = $('#AllowApproximateMatches').checked;
+                        config.AutoApplyHighConfidence = $('#AutoApplyHighConfidence').checked;
+                        config.IncludePending = $('#IncludePending').checked;
+                        config.SkipMarkersForOwnChapters = $('#SkipMarkersForOwnChapters').checked;
+                        config.CorrectionCheckDays = parseInt($('#CorrectionCheckDays').value, 10);
                         config.ShareChapters = mode.value === 'share' || mode.value === 'both';
                         config.EnrichLibrary = mode.value !== 'share';
-                        ApiClient.updatePluginConfiguration(ChapterDBConfig.pluginUniqueId, config).then(Dashboard.processPluginConfigurationUpdateResult);
+                        ApiClient.updatePluginConfiguration(pluginId, config).then(function (result) {
+                            Dashboard.processPluginConfigurationUpdateResult(result);
+                            loadConfig();
+                            loadStatus();
+                        });
                     });
                     return false;
                 });

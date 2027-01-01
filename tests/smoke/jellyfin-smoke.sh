@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Loads a packaged plugin ZIP into a throwaway Jellyfin server and checks that Jellyfin accepts it:
 # the plugin is Active, its settings page, scheduled task and API respond, and nothing was disabled.
-#   tests/smoke/jellyfin-smoke.sh dist/chapterdb_0.6.1.12.zip jellyfin/jellyfin:12.4
+#   tests/smoke/jellyfin-smoke.sh dist/chapterdb_0.7.0.12.zip jellyfin/jellyfin:12.4
 # Needs docker, curl, python3 (or $PYTHON) and unzip. The container and its temporary folder are always removed.
 set -euo pipefail
 py=${PYTHON:-python3}

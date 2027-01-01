@@ -143,13 +143,27 @@ public sealed class ChapterDbAuthException : ChapterDbException
     public string Scope { get; }
 }
 
+/// <summary>The configured URL cannot work as it is (e.g. the server answers with a redirect):
+/// every request would fail the same way, so the run stops.</summary>
+public sealed class ChapterDbConfigException(string message) : ChapterDbException(message);
+
+/// <summary>What GET /v1/keys/current says about the key (free: uses no allowance).</summary>
+public sealed record KeyInfo(
+    [property: JsonPropertyName("username")] string? Username,
+    [property: JsonPropertyName("key_name")] string? KeyName,
+    [property: JsonPropertyName("scopes")] IReadOnlyList<string>? Scopes);
+
+/// <summary>The allowance headers of the latest metered response (X-RateLimit-*).</summary>
+public sealed record QuotaSnapshot(long? Limit, long? Remaining, string? Reset, string? Window, DateTimeOffset SeenAt);
+
 internal sealed class ChapterDbLimitException(string scope)
     : ChapterDbException($"ChapterDB paused {scope} requests until a later scan")
 {
     public string Scope { get; } = scope;
 }
 
-/// <summary>Talks to POST /v1/match.</summary>
+/// <summary>Talks to POST /v1/match, POST /v1/chapter-sets and GET /v1/keys/current.
+/// One instance per run: it counts requests and remembers identical lookups for that run.</summary>
 public sealed class ChapterDbClient
 {
     private static readonly JsonSerializerOptions Json = new()
@@ -157,30 +171,88 @@ public sealed class ChapterDbClient
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
+    internal static readonly string UserAgent = "jellyfin-plugin-chapterdb/"
+        + (typeof(ChapterDbClient).Assembly.GetName().Version?.ToString() ?? "0");
+
     private readonly HttpClient _http;
     private readonly Uri _matchUri;
     private readonly Uri _submitUri;
+    private readonly Uri _keyUri;
     private readonly string _apiKey;
+    private readonly Dictionary<string, MatchResponse?> _matches = new(StringComparer.Ordinal);
 
     public ChapterDbClient(HttpClient http, string baseUrl, string apiKey)
     {
         _http = http;
-        string url = baseUrl.Trim();
-        if (!url.Contains("://", StringComparison.Ordinal))
-        {
-            url = "http://" + url; // a bare host means plain HTTP, as in the other ChapterDB clients
-        }
-
-        var root = new Uri(url.TrimEnd('/') + "/");
-        _matchUri = new Uri(root, "v1/match");
-        _submitUri = new Uri(root, "v1/chapter-sets");
+        Root = NormalizeUrl(baseUrl);
+        _matchUri = new Uri(Root, "v1/match");
+        _submitUri = new Uri(Root, "v1/chapter-sets");
+        _keyUri = new Uri(Root, "v1/keys/current");
         _apiKey = apiKey;
     }
 
-    /// <summary>Returns null when ChapterDB has nothing for this file.</summary>
+    /// <summary>The API root every request goes to.</summary>
+    public Uri Root { get; }
+
+    /// <summary>HTTP requests sent (retries included).</summary>
+    public int Requests { get; private set; }
+
+    /// <summary>Lookups answered with a chapter set: one unit of the allowance each.</summary>
+    public int ChargedLookups { get; private set; }
+
+    /// <summary>Lookups answered with nothing (free within the daily file-miss allowance).</summary>
+    public int Misses { get; private set; }
+
+    /// <summary>Lookups answered from this run's memory because an identical one was already sent.</summary>
+    public int Reused { get; private set; }
+
+    public QuotaSnapshot? Quota { get; private set; }
+
+    /// <summary>Adds https:// to a bare host name and makes sure the URL ends with a slash.</summary>
+    public static Uri NormalizeUrl(string? baseUrl)
+    {
+        string url = string.IsNullOrWhiteSpace(baseUrl) ? Configuration.PluginConfiguration.DefaultApiUrl : baseUrl.Trim();
+        if (!url.Contains("://", StringComparison.Ordinal))
+        {
+            url = "https://" + url;
+        }
+
+        if (!Uri.TryCreate(url.TrimEnd('/') + "/", UriKind.Absolute, out var root) || root.Scheme is not ("https" or "http"))
+        {
+            throw new ChapterDbConfigException("The ChapterDB URL is not a valid http(s) address.");
+        }
+
+        return root;
+    }
+
+    /// <summary>Returns null when ChapterDB has nothing for this file. An identical lookup in the same
+    /// run (the same file in two libraries, say) is answered from memory instead of asked again.</summary>
     public async Task<MatchResponse?> MatchAsync(MatchRequest request, CancellationToken ct)
     {
-        using var response = await SendAsync(_matchUri, request, "read", ct).ConfigureAwait(false);
+        string key = JsonSerializer.Serialize(request, Json);
+        if (_matches.TryGetValue(key, out var known))
+        {
+            Reused++;
+            return known;
+        }
+
+        var match = await LookUpAsync(request, ct).ConfigureAwait(false);
+        _matches[key] = match;
+        if (match is null)
+        {
+            Misses++;
+        }
+        else
+        {
+            ChargedLookups++;
+        }
+
+        return match;
+    }
+
+    private async Task<MatchResponse?> LookUpAsync(MatchRequest request, CancellationToken ct)
+    {
+        using var response = await SendAsync(HttpMethod.Post, _matchUri, request, "read", ct).ConfigureAwait(false);
         if (response.StatusCode == HttpStatusCode.NotFound)
         {
             var error = await response.Content.ReadFromJsonAsync<MatchError>(Json, ct).ConfigureAwait(false);
@@ -206,7 +278,7 @@ public sealed class ChapterDbClient
     /// rejected (422: invalid input) or conflict (409).</summary>
     public async Task<string> SubmitAsync(SubmitPayload payload, CancellationToken ct)
     {
-        using var response = await SendAsync(_submitUri, payload, "submit", ct).ConfigureAwait(false);
+        using var response = await SendAsync(HttpMethod.Post, _submitUri, payload, "submit", ct).ConfigureAwait(false);
         switch (response.StatusCode)
         {
             case HttpStatusCode.UnprocessableEntity:
@@ -218,6 +290,16 @@ public sealed class ChapterDbClient
         EnsureOk(response);
         using var doc = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false), cancellationToken: ct).ConfigureAwait(false);
         return doc.RootElement.GetProperty("outcome").GetString() ?? "created";
+    }
+
+    /// <summary>Checks the key without using any allowance. Throws <see cref="ChapterDbAuthException"/>
+    /// when ChapterDB does not accept it.</summary>
+    public async Task<KeyInfo> CheckKeyAsync(CancellationToken ct)
+    {
+        using var response = await SendAsync<object?>(HttpMethod.Get, _keyUri, null, "key", ct).ConfigureAwait(false);
+        EnsureOk(response);
+        return await response.Content.ReadFromJsonAsync<KeyInfo>(Json, ct).ConfigureAwait(false)
+            ?? throw new ChapterDbException("ChapterDB returned an empty answer");
     }
 
     private static void EnsureOk(HttpResponseMessage response)
@@ -234,21 +316,49 @@ public sealed class ChapterDbClient
         return TimeSpan.FromTicks(Math.Max(delay.Ticks, 0));
     }
 
-    private async Task<HttpResponseMessage> SendAsync<T>(Uri uri, T body, string scope, CancellationToken ct)
+    private void RememberQuota(HttpResponseMessage response)
+    {
+        static string? One(HttpResponseMessage r, string name)
+            => r.Headers.TryGetValues(name, out var values) ? values.FirstOrDefault() : null;
+        string? limit = One(response, "X-RateLimit-Limit"), remaining = One(response, "X-RateLimit-Remaining");
+        if (limit is null && remaining is null)
+        {
+            return;
+        }
+
+        Quota = new QuotaSnapshot(long.TryParse(limit, out var l) ? l : null, long.TryParse(remaining, out var r) ? r : null,
+            One(response, "X-RateLimit-Reset"), One(response, "X-RateLimit-Window"), DateTimeOffset.UtcNow);
+    }
+
+    private async Task<HttpResponseMessage> SendAsync<T>(HttpMethod method, Uri uri, T? body, string scope, CancellationToken ct)
     {
         for (int attempt = 1; ; attempt++)
         {
-            using var message = new HttpRequestMessage(HttpMethod.Post, uri)
+            using var message = new HttpRequestMessage(method, uri);
+            if (body is not null)
             {
-                Content = JsonContent.Create(body, options: Json),
-            };
+                message.Content = JsonContent.Create(body, options: Json);
+            }
+
             message.Headers.Add("X-API-Key", _apiKey);
-            message.Headers.UserAgent.ParseAdd("jellyfin-plugin-chapterdb/0.6.1");
+            message.Headers.UserAgent.ParseAdd(UserAgent);
             // Reads `confidence` and applies only exact matches without asking; other matches
             // become suggestions the administrator confirms one by one (manual selection).
             message.Headers.Add("X-ChapterDB-Capabilities", "match-confidence, match-candidates");
 
+            Requests++;
             var response = await _http.SendAsync(message, ct).ConfigureAwait(false);
+            RememberQuota(response);
+            if ((int)response.StatusCode is >= 300 and < 400)
+            {
+                // Redirects are never followed: the API key must not go to another address.
+                string target = response.Headers.Location is { IsAbsoluteUri: true } to ? $" to {to.Scheme}://{to.Authority}" : string.Empty;
+                int status = (int)response.StatusCode;
+                response.Dispose();
+                throw new ChapterDbConfigException(
+                    $"ChapterDB returned HTTP {status}, a redirect{target}. Set the ChapterDB URL to the address it redirects to (usually https).");
+            }
+
             if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
             {
                 response.Dispose();
@@ -272,10 +382,11 @@ public sealed class ChapterDbClient
                 continue;
             }
 
-            if ((int)response.StatusCode >= 500 && attempt < 3)
+            if ((int)response.StatusCode >= 500 && attempt < 4)
             {
+                // 2, 4, then 8 seconds: a server that is restarting gets time to come back.
                 response.Dispose();
-                await Task.Delay(TimeSpan.FromSeconds(2 * attempt), ct).ConfigureAwait(false);
+                await Task.Delay(TimeSpan.FromSeconds(Math.Pow(2, attempt)), ct).ConfigureAwait(false);
                 continue;
             }
 

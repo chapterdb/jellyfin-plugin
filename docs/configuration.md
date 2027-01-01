@@ -10,12 +10,21 @@ ChapterDB → Fetch chapters from ChapterDB** by hand.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| **ChapterDB URL** | *(empty)* | Enter `https://chapterdb.net`. Always include `https://`: a URL without a scheme is treated as `http://`, and the plugin refuses redirects, so lookups would fail. |
-| **API key** | *(empty)* | A key from your ChapterDB account. **read** for filling chapters, **submit** for sharing, both for combined mode. The key is sent only to the URL above. |
-| **Synchronization mode** | Enrich library only | See [modes](#synchronization-modes). |
+| **ChapterDB URL** | `https://chapterdb.net` | The public service. Change it only for a server of your own. A host name without a scheme means `https://`. Redirects are never followed (the key must not go anywhere else): if the server redirects, the run stops and the status says which address to use. |
+| **API key** | *(none)* | A key from your ChapterDB account. **read** for filling chapters, **submit** for sharing, both for combined mode. The key is sent only to the URL above. It is **write-only**: once saved it is never shown or sent back to a browser; type a new one to replace it, or use **Remove saved key**. |
+| **Test connection** | | Checks the URL and key with ChapterDB's key check, which uses **no** allowance, and shows the account, the key's scopes, the allowance left and any warnings (missing scope, unencrypted `http://`). It tests what is typed in the fields, so you can test a key before saving it. |
+| **Mode** | Fill my library | See [modes](#synchronization-modes). |
+| **Check matched files for corrections** | Every month | How often a file that already has a ChapterDB answer (chapters, a suggestion or skip markers) is looked up again: every week, every month, every 3 months, or only when the file changes. Every lookup that returns chapters uses one unit of your allowance, so this sets most of the plugin's monthly use; see [membership.md](membership.md). |
 | **Allow approximate chapter matches** | On | Also ask for chapters from *other copies* of the title (same running time, or PAL speed-up). These are only offered as [suggestions](#suggestions-and-undo) unless the next option is on. |
 | **Advanced: also apply high-confidence approximate matches** | Off | Apply approximate matches automatically when ChapterDB rates them *high confidence*. In ChapterDB's tests these were right about 88% of the time, so roughly 1 in 8 may be out of sync. Matches rated *possible* are never applied automatically. |
 | **Include pending chapter sets** | On | Use chapter sets that are still collecting confirmations. Verified sets are preferred when both exist. Turn off to use only verified sets. |
+| **Add skip markers to files that have their own chapters** | On | Files with chapters of their own keep them, but still get ChapterDB's intro, credits, recap and preview markers for that exact file as media segments. See [skip markers](#skip-markers-media-segments). |
+
+## Status
+
+The **Status** section shows the last run (when, how it ended, what it did per item), the
+allowance ChapterDB reported in its last answer, the problems it met, and an estimate of the
+plugin's monthly use from what your files' last lookups returned.
 
 ## Synchronization modes
 
@@ -27,6 +36,10 @@ ChapterDB → Fetch chapters from ChapterDB** by hand.
 
 If ChapterDB refuses the key for one scope, or an allowance runs out, only that operation
 stops for the rest of the run. The other one carries on. The next run tries again.
+
+One failed lookup (a server error after three retries, a timeout after 30 seconds, or an answer
+the plugin can't read) skips only that item. After 10 failures in a row the run stops, since
+ChapterDB is then probably unreachable, and the next run carries on.
 
 ## Which items the plugin changes
 
@@ -62,7 +75,8 @@ Below the settings:
   the item had before and stops the same chapters from being applied again. Items whose
   chapters were edited since are left alone.
 
-Suggestions are checked again daily, so a corrected or withdrawn set updates or removes them.
+Suggestions are checked again on the same schedule as matched files (**Check matched files
+for corrections**), so a corrected or withdrawn set updates or removes them.
 
 ## Skip markers (media segments)
 
@@ -70,8 +84,14 @@ When ChapterDB's chapters for a file include intro, recap, credits or preview ma
 plugin offers them to Jellyfin as media segments (Intro, Recap, Outro, Preview). Clients that
 support media segments can then show skip buttons.
 
-- Segments are only provided for files whose chapters came from ChapterDB. Files that keep
-  their own chapters do not get ChapterDB skip markers.
+- Files whose chapters came from ChapterDB get the markers of the same set.
+- Files with **no chapters** get the markers of an **exact** match even when that match has no
+  chapters, only markers.
+- Files with **chapters of their own** keep them and, with **Add skip markers to files that have
+  their own chapters** on, get the markers of an exact match for that file (or a high-confidence
+  one if you allowed those to apply without asking). These lookups run after everything else in
+  a run, so they never use the allowance before files that need chapters.
+- Markers from approximate matches are never used on their own: those are suggestions.
 - Skip markers are never added as chapters.
 - In Jellyfin 10.11 and later, media segment providers can be enabled per library under
   **Dashboard → Libraries → (library) → Media segment providers**. Make sure **ChapterDB** is
@@ -100,6 +120,10 @@ your API allowance. ChapterDB reviews submissions before they become verified.
 | --- | --- |
 | `plugins/configurations/Jellyfin.Plugin.ChapterDB.xml` | Settings, including the API key |
 | `plugins/Jellyfin.Plugin.ChapterDB/state.json` | Per item: file fingerprint, size and modification time, what was applied and what it replaced, skip markers, pending suggestions, last check time |
+| `plugins/Jellyfin.Plugin.ChapterDB/state.json.bak` | A copy of `state.json` from the start of the previous run, used if `state.json` becomes unreadable |
+| `plugins/Jellyfin.Plugin.ChapterDB/status.json` | The last run's summary for the Status section: counts, short error messages and the last allowance headers. No key, no paths, no item names |
+
+Items removed from the library are forgotten after a run that saw every item.
 
 Don't delete `state.json` while the plugin is installed. Without it the plugin forgets what it
 applied: it then treats those chapters as yours, never updates or removes them, and in a

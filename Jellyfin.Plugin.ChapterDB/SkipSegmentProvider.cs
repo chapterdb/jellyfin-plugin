@@ -11,8 +11,8 @@ namespace Jellyfin.Plugin.ChapterDB;
 /// <summary>
 /// Serves the intro, recap, credits and preview markers of the
 /// ChapterDB set the plugin applied as Jellyfin media segments (10.10+), so clients can show skip
-/// buttons. Reads only the plugin's own state: no network call happens here, and nothing is served
-/// for a file whose chapters didn't come from ChapterDB.
+/// buttons. Reads only the plugin's own state: no network call happens here. Served for files whose
+/// chapters came from ChapterDB, and for files whose skip markers did (their own chapters stay).
 /// </summary>
 public sealed class SkipSegmentProvider : IMediaSegmentProvider
 {
@@ -47,7 +47,7 @@ public sealed class SkipSegmentProvider : IMediaSegmentProvider
 #endif
     internal static IReadOnlyList<MediaSegmentDto> ToSegments(Guid itemId, FileRecord? record)
     {
-        if (record is null || (record.Applied is null && !record.AppliedFromChapterDb))
+        if (record is null || (record.Applied is null && !record.AppliedFromChapterDb && record.MarkerSet is null))
         {
             return [];
         }

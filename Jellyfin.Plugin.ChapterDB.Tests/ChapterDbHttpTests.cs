@@ -29,7 +29,7 @@ public sealed class ChapterDbHttpTests
         var client = new ChapterDbClient(http, $"http://{origin.LocalEndpoint}", "synthetic-api-key");
         try
         {
-            var error = await Assert.ThrowsAsync<ChapterDbException>(() =>
+            var error = await Assert.ThrowsAsync<ChapterDbConfigException>(() =>
                 client.MatchAsync(new MatchRequest("0123456789012345", 256, 48000, null, false), timeout.Token));
             Assert.Contains("HTTP 307", error.Message);
             Assert.Contains("X-API-Key: synthetic-api-key", await redirect, StringComparison.OrdinalIgnoreCase);

@@ -46,7 +46,7 @@ Use this if your server cannot reach GitHub or you prefer to pin a version.
 2. Optional: check the file against `SHA256SUMS` from the same release
    (`sha256sum -c SHA256SUMS --ignore-missing`).
 3. Stop Jellyfin and unzip into a new folder inside Jellyfin's `plugins` folder, for example
-   `plugins/ChapterDB_0.6.1.12/`. The folder must contain `Jellyfin.Plugin.ChapterDB.dll`
+   `plugins/ChapterDB_0.7.0.12/`. The folder must contain `Jellyfin.Plugin.ChapterDB.dll`
    and `meta.json`.
 
    | Installation | Plugins folder |

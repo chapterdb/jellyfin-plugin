@@ -15,7 +15,12 @@ public sealed class PluginServiceRegistrator : IPluginServiceRegistrator
     {
         serviceCollection.AddHttpClient(HttpClientName)
             // Bounds the decompressed body buffered by SendAsync, including error responses.
-            .ConfigureHttpClient(client => client.MaxResponseContentBufferSize = 1024 * 1024)
+            .ConfigureHttpClient(client =>
+            {
+                client.MaxResponseContentBufferSize = 1024 * 1024;
+                // One stalled request must not hold up a library run for long.
+                client.Timeout = TimeSpan.FromSeconds(30);
+            })
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
             {
                 AllowAutoRedirect = false,

@@ -26,13 +26,17 @@ already in your files so others with the same release get them.
   film at the same running time, wait on a **Suggestions** list. There you compare them
   with what the item has now and accept or reject them. Nothing approximate is applied
   without your say-so unless you turn on an advanced option.
-- **Adds skip markers.** The intro, recap, credits and preview markers of the chapters it
-  applied are offered to Jellyfin as media segments (Jellyfin 10.10+).
+- **Adds skip markers.** Intro, recap, credits and preview markers become Jellyfin media
+  segments (Jellyfin 10.10+): for files that got ChapterDB's chapters, for files ChapterDB has
+  only markers for, and (optional, on by default) for files that keep their own chapters.
 - **Keeps your chapters safe.** Chapters embedded in your files, or edited by you, are
   never replaced or deleted. Everything the plugin applied can be undone from its settings
   page.
 - **Follows corrections.** When ChapterDB corrects or withdraws a chapter set, chapters the
   plugin applied are updated or removed. The item gets back what it had before.
+- **Goes easy on your allowance.** Files with a ChapterDB answer are checked for corrections
+  monthly by default (weekly, every 3 months or only when the file changes are options), and the
+  settings page shows your last run, the allowance left and the expected monthly use.
 - **Shares chapters (opt-in, off by default).** Chapters found in your files can be sent to
   ChapterDB. File names, paths and anything about your users are never sent.
 
@@ -46,8 +50,8 @@ already in your files so others with the same release get them.
    - **Name:** `ChapterDB`
    - **URL:** `https://raw.githubusercontent.com/OWNER/REPO/manifest/manifest.json`
 3. Install **ChapterDB** from the **Catalog** (category *Metadata*) and restart Jellyfin.
-4. Open **Dashboard → Plugins → ChapterDB**. Set **ChapterDB URL** to `https://chapterdb.net`,
-   paste your API key, and click **Save**.
+4. Open **Dashboard → Plugins → ChapterDB**, paste your API key, click **Test connection**,
+   then **Save**. (The URL is already `https://chapterdb.net`.)
 5. Run **Dashboard → Scheduled Tasks → ChapterDB → Fetch chapters from ChapterDB**, or wait
    for the next library scan.
 
@@ -61,10 +65,11 @@ are no paid-only features in the plugin. A ChapterDB membership only raises how 
 lookups your account can make each month. Sharing chapters never uses your allowance.
 
 A free account currently includes 500 API units a month. Each lookup that returns chapters
-uses one unit. Lookups that find nothing use a separate allowance of 2,000 a day. Files that
-got chapters from ChapterDB are checked again once a day for corrections, and each check
-uses a unit. Large libraries can therefore need a bigger allowance, which you can earn by
-contributing or buy as a membership. See [docs/membership.md](docs/membership.md) for the
+uses one unit. Lookups that find nothing use a separate allowance of 2,000 a day. Files with a
+ChapterDB answer are checked again for corrections once a month by default, one unit each, so a
+free account keeps about 450–500 matched files up to date. Larger libraries, or weekly checks,
+can need a bigger allowance, which you can earn by contributing or buy as a membership.
+See [docs/membership.md](docs/membership.md) for the
 numbers and how to estimate what your library needs.
 
 ## Privacy
@@ -106,4 +111,9 @@ Jellyfin's GPL-3.0 packages, so binaries are distributed under the GPL as well.
 
 The license covers this plugin's code. It does not cover the ChapterDB service or its chapter
 data, which are provided under ChapterDB's [API Terms](https://chapterdb.net/legal). ChapterDB
-is not affiliated with the Jellyfin project.
+is an independent project: it is not affiliated with, or endorsed by, the Jellyfin project, and
+this plugin is a third-party plugin distributed from its own repository.
+
+## Contributors
+
+See [AUTHORS.md](AUTHORS.md).

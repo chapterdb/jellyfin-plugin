@@ -5,8 +5,9 @@ what ChapterDB keeps. The plugin is open source, so you can check every line.
 
 ## Where the plugin connects
 
-The plugin connects **only** to the ChapterDB URL you enter, and only for lookups and (if you
-turned sharing on) submissions. It makes no other network requests: no telemetry, no
+The plugin connects **only** to the ChapterDB URL in its settings (`https://chapterdb.net`
+unless you change it), and only for lookups, (if you turned sharing on) submissions, and the key
+check behind **Test connection** (`GET /v1/keys/current`, which sends only the key). It makes no other network requests: no telemetry, no
 analytics, no update checks of its own. Jellyfin checks for plugin updates through the
 repository you added. The plugin refuses HTTP redirects, so your API key can't be forwarded
 to another host.
@@ -57,10 +58,18 @@ what ChapterDB stores and shows about them.
 
 | File | Contents |
 | --- | --- |
-| `plugins/configurations/Jellyfin.Plugin.ChapterDB.xml` | Settings, **including the API key in plain text**, like other Jellyfin plugin settings. Anyone with administrator access to Jellyfin, or read access to its config folder, can see it. |
-| `plugins/Jellyfin.Plugin.ChapterDB/state.json` | Per Jellyfin item: file path, size, modification time and fingerprint; the chapter set it applied and the chapters it replaced; skip markers; pending suggestions; last check time; a hash of what was shared. |
+| `plugins/configurations/Jellyfin.Plugin.ChapterDB.xml` | Settings, **including the API key in plain text**, like other Jellyfin plugin settings. Anyone with read access to Jellyfin's config folder can see it. The dashboard never sends the key back to a browser: the settings page only says whether one is saved. |
+| `plugins/Jellyfin.Plugin.ChapterDB/state.json` (and `state.json.bak`) | Per Jellyfin item: file path, size, modification time and fingerprint; the chapter set it applied and the chapters it replaced; skip markers; pending suggestions; last check time; a hash of what was shared. The file path stays on your server. |
+| `plugins/Jellyfin.Plugin.ChapterDB/status.json` | The last run's counts, short error messages and the last allowance headers. No key, paths or item names. |
 
-Only Jellyfin administrators can open the plugin page and its Suggestions and Undo actions.
+Only Jellyfin administrators can open the plugin page and use its API (Suggestions, Undo,
+Status, Test connection, key changes). The plugin never sends Jellyfin user names, passwords,
+API tokens or other credentials of your media server anywhere. Error messages it logs or shows
+never contain the API key.
+
+The plugin's settings and behaviour don't decide what ChapterDB allows: allowances, scopes and
+access are checked by ChapterDB's server for every request, so changing the plugin can't raise
+them.
 
 ## Your choices
 

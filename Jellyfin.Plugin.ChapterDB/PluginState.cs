@@ -17,6 +17,10 @@ public sealed record StoredSuggestion(MatchResponse Match, string ExistingDigest
 /// for this file until ChapterDB's set or its revision changes.</summary>
 public sealed record DismissedChapterSet(long SetId, int Revision);
 
+/// <summary>The ChapterDB set whose skip markers this file uses while keeping its own chapters
+/// (or having none ChapterDB could supply).</summary>
+public sealed record MarkerSource(long SetId, int Revision);
+
 /// <summary>One fingerprint and its chapter provenance, stored in the plugin data folder.</summary>
 public sealed class FileRecord
 {
@@ -29,6 +33,12 @@ public sealed class FileRecord
     public bool AppliedFromChapterDb { get; set; }
     public AppliedChapterSet? Applied { get; set; }
     public SkipSegment[]? SkipSegments { get; set; }
+
+    // Skip markers taken from ChapterDB without its chapters; SkipSegments holds them.
+    public MarkerSource? MarkerSet { get; set; }
+
+    // The last lookup returned a chapter set (and so used a unit); drives the usage estimate.
+    public bool LastLookupCharged { get; set; }
 
     // A replacement can inherit stale Jellyfin metadata from the previous file at the same item ID.
     public string? PreviousFileChapterDigest { get; set; }
@@ -64,24 +74,55 @@ public sealed class PluginState
     /// <summary>Keyed by Jellyfin item ID.</summary>
     public Dictionary<string, FileRecord> Files { get; }
 
+    /// <summary>Set when state.json could not be read and the backup (or an empty state) was used.</summary>
+    public string? LoadProblem { get; private init; }
+
+    internal static PluginState InMemory(IReadOnlyDictionary<string, FileRecord> files)
+        => new(string.Empty, new Dictionary<string, FileRecord>(files));
+
     public static PluginState Load(string folder)
     {
         Directory.CreateDirectory(folder);
         string path = Path.Combine(folder, "state.json");
+        if (!File.Exists(path))
+        {
+            return new PluginState(path, new());
+        }
+
+        if (TryRead(path) is { } files)
+        {
+            return new PluginState(path, files);
+        }
+
+        // Keep the unreadable file for inspection, then fall back to the copy of the last run's start.
+        string kept = path + ".corrupt";
         try
         {
-            if (File.Exists(path))
-            {
-                var files = JsonSerializer.Deserialize<Dictionary<string, FileRecord>>(File.ReadAllText(path), Json);
-                return new PluginState(path, files ?? new());
-            }
+            File.Copy(path, kept, overwrite: true);
+        }
+        catch (IOException)
+        {
+        }
+
+        var backup = TryRead(path + ".bak");
+        return new PluginState(path, backup ?? new())
+        {
+            LoadProblem = backup is null
+                ? $"state.json could not be read (kept as {Path.GetFileName(kept)}); starting again: files are fingerprinted and looked up again, and earlier rejections and undo history are lost."
+                : $"state.json could not be read (kept as {Path.GetFileName(kept)}); using the backup from the start of the previous run.",
+        };
+    }
+
+    private static Dictionary<string, FileRecord>? TryRead(string path)
+    {
+        try
+        {
+            return File.Exists(path) ? JsonSerializer.Deserialize<Dictionary<string, FileRecord>>(File.ReadAllText(path), Json) : null;
         }
         catch (JsonException)
         {
-            // Corrupt state only costs a re-hash; start over.
+            return null;
         }
-
-        return new PluginState(path, new());
     }
 
     public void Save()
@@ -89,6 +130,23 @@ public sealed class PluginState
         string tmp = _path + ".tmp";
         File.WriteAllText(tmp, JsonSerializer.Serialize(Files, Json));
         File.Move(tmp, _path, overwrite: true);
+    }
+
+    /// <summary>Copies the state as it is on disk to state.json.bak (once per run, before changes).</summary>
+    public void Backup()
+    {
+        if (File.Exists(_path) && LoadProblem is null)
+        {
+            File.Copy(_path, _path + ".bak", overwrite: true);
+        }
+    }
+
+    /// <summary>Forgets items that are no longer in the library. Only after a run that saw every item.</summary>
+    public int Prune(IReadOnlySet<string> itemIds)
+    {
+        var gone = Files.Keys.Where(id => !itemIds.Contains(id)).ToList();
+        gone.ForEach(id => Files.Remove(id));
+        return gone.Count;
     }
 
     /// <summary>Fingerprint of the file, reusing the stored one while size and mtime are unchanged.</summary>
