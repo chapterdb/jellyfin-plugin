@@ -22,6 +22,7 @@
                     #ChapterDBConfigPage table.detailTable { width: 100%; border-collapse: collapse; margin: .6em 0; }
                     #ChapterDBConfigPage table.detailTable td, #ChapterDBConfigPage table.detailTable th { text-align: left; padding: .3em .5em; border-bottom: 1px solid rgba(128,128,128,.25); vertical-align: top; }
                 </style>
+                <div id="updateBanner" class="cdbResult ok" role="status" hidden></div>
                 <form id="ChapterDBConfigForm">
                     <div class="verticalSection">
                         <h2 class="sectionTitle">ChapterDB</h2>
@@ -41,6 +42,7 @@
                         <div class="inputContainer">
                             <input id="ApiKey" name="ApiKey" type="password" is="emby-input" label="API key" autocomplete="new-password" />
                             <div class="fieldDescription" id="keyState">Create a key on your ChapterDB account page: "read" to fill chapters, "submit" to contribute.</div>
+                            <div class="fieldDescription" id="plansLine"></div>
                         </div>
                         <div class="cdbButtons">
                             <button is="emby-button" type="button" id="TestConnection" class="raised emby-button"><span>Test connection</span></button>
@@ -261,6 +263,7 @@
                         box.appendChild(tiles);
                         if (!s.Configured) { box.appendChild(el('p', 'No API key is saved, so the plugin does nothing yet.', 'fieldDescription')); }
                         if (run.Message) { box.appendChild(el('p', run.Message, 'fieldDescription')); }
+                        if (run.Upgrade && run.Upgrade.Message) { box.appendChild(offer(run.Upgrade)); }
                         if (e.Explanation) { box.appendChild(el('p', e.Explanation, 'fieldDescription')); }
                         if (run.Counts && Object.keys(run.Counts).length) {
                             var table = el('table', null, 'detailTable');
@@ -279,6 +282,89 @@
                             box.appendChild(list);
                         }
                     }, function () { box.textContent = 'Status is not available right now.'; });
+                }
+
+                // ---- allowance: the last run's upgrade offer and the server's plans. Text only; links only to
+                // https://chapterdb.net or this ChapterDB server's own origin.
+                var TIER_NAMES = { member: 'Free', supporter: 'Supporter', supporter_plus: 'Supporter Plus', patron: 'Patron' };
+                var PLANS_URL = 'https://chapterdb.net/membership';
+                function tierName(t) {
+                    return TIER_NAMES[t] || String(t).replace(/_/g, ' ').replace(/\b\w/g, function (c) { return c.toUpperCase(); });
+                }
+                function origin(u) {
+                    try {
+                        var x = new URL(String(u));
+                        return x.username || x.password || (x.protocol !== 'https:' && x.protocol !== 'http:') ? null : x;
+                    } catch (e) {
+                        return null;
+                    }
+                }
+                function trustedUrl(u) {
+                    var x = origin(u);
+                    if (!x) { return false; }
+                    if (x.protocol === 'https:' && x.host === 'chapterdb.net') { return true; }
+                    var api = $('#ApiUrl').value.trim() || 'https://chapterdb.net';
+                    if (api.indexOf('://') < 0) { api = 'https://' + api; }
+                    var a = origin(api);
+                    return !!a && x.origin === a.origin;
+                }
+                function link(text, href) {
+                    var a = el('a', text, 'button-link');
+                    a.href = href;
+                    a.target = '_blank';
+                    a.rel = 'noopener noreferrer';
+                    return a;
+                }
+                function offer(u) {
+                    var p = el('p', null, 'fieldDescription');
+                    var msg = String(u.Message), url = u.Url && trustedUrl(u.Url) ? String(u.Url) : null;
+                    var at = url ? msg.indexOf(url) : -1;
+                    if (at >= 0) {
+                        p.appendChild(document.createTextNode(msg.slice(0, at)));
+                        p.appendChild(link(url, url));
+                        p.appendChild(document.createTextNode(msg.slice(at + url.length)));
+                    } else {
+                        p.appendChild(document.createTextNode(msg));
+                        if (url) { p.appendChild(document.createTextNode(' ')); p.appendChild(link('Compare plans', url)); }
+                    }
+                    return p;
+                }
+                function loadPlans() {
+                    var box = $('#plansLine');
+                    function fallback() { box.textContent = ''; box.appendChild(link('Compare plans', PLANS_URL)); }
+                    ApiClient.getJSON(ApiClient.getUrl('ChapterDB/Plans')).then(function (p) {
+                        var tiers = (p && p.Tiers) || [];
+                        if (!tiers.length) { fallback(); return; }
+                        var parts = tiers.map(function (t, i) {
+                            var n = Number(t.Monthly).toLocaleString('en-US');
+                            return i === 0 ? tierName(t.Tier) + ': ' + n + ' API units/month' : tierName(t.Tier) + ' ' + n;
+                        });
+                        box.textContent = parts.join(' \u00b7 ') + ' \u2014 ';
+                        box.appendChild(link('Compare plans', PLANS_URL));
+                    }, fallback);
+                }
+
+                // ---- update notice: a newer release for this Jellyfin line on chapterdb.net (checked at most hourly from here)
+                function loadUpdate() {
+                    var box = $('#updateBanner');
+                    ApiClient.getJSON(ApiClient.getUrl('ChapterDB/Update')).then(function (v) {
+                        box.textContent = '';
+                        var u = v && v.Update;
+                        if (!u || !u.Version) { box.hidden = true; return; }
+                        box.appendChild(el('b', 'Update available: ChapterDB ' + u.Version + (u.Date ? ' (' + u.Date + ')' : '')));
+                        box.appendChild(el('span', ' \u2014 you have ' + v.Current + ' (Jellyfin ' + v.Line + ' build).'));
+                        if (u.Notes && u.Notes.length) {
+                            box.appendChild(el('div', 'What\u2019s new:'));
+                            var list = el('ul');
+                            u.Notes.forEach(function (n) { list.appendChild(el('li', n)); });
+                            box.appendChild(list);
+                        }
+                        var how = el('div', 'How to update: Dashboard \u2192 Plugins \u2192 Catalog offers it from the ChapterDB repository; install it, then restart Jellyfin. ');
+                        if (u.ReleaseUrl) { how.appendChild(link('Release notes', u.ReleaseUrl)); how.appendChild(document.createTextNode(' \u00b7 ')); }
+                        how.appendChild(link('Downloads', v.DownloadPage));
+                        box.appendChild(how);
+                        box.hidden = false;
+                    }, function () { box.hidden = true; });
                 }
 
                 // ---- suggestions and undo
@@ -371,7 +457,7 @@
                 }
                 function refreshLists() { loadSuggestions(); loadApplied(); loadStatus(); }
 
-                page.addEventListener('pageshow', function () { loadConfig(); refreshLists(); });
+                page.addEventListener('pageshow', function () { loadConfig().then(refreshLists); loadPlans(); loadUpdate(); });
 
                 $('#ChapterDBConfigForm').addEventListener('submit', function (e) {
                     e.preventDefault();

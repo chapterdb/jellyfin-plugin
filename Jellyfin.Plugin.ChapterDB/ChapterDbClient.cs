@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -156,10 +157,13 @@ public sealed record KeyInfo(
 /// <summary>The allowance headers of the latest metered response (X-RateLimit-*).</summary>
 public sealed record QuotaSnapshot(long? Limit, long? Remaining, string? Reset, string? Window, DateTimeOffset SeenAt);
 
-internal sealed class ChapterDbLimitException(string scope)
+internal sealed class ChapterDbLimitException(string scope, UpgradeOffer? upgrade = null)
     : ChapterDbException($"ChapterDB paused {scope} requests until a later scan")
 {
     public string Scope { get; } = scope;
+
+    /// <summary>The server's upgrade offer for this limit (newer servers only).</summary>
+    public UpgradeOffer? Upgrade { get; } = upgrade;
 }
 
 /// <summary>Talks to POST /v1/match, POST /v1/chapter-sets and GET /v1/keys/current.
@@ -316,6 +320,19 @@ public sealed class ChapterDbClient
         return TimeSpan.FromTicks(Math.Max(delay.Ticks, 0));
     }
 
+    /// <summary>The upgrade offer in a 429 body that was already received (no further request); null without one.</summary>
+    private async Task<UpgradeOffer?> ReadUpgradeAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        try
+        {
+            return UpgradeOffers.Parse(await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false), Root);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidOperationException or DecoderFallbackException)
+        {
+            return null;
+        }
+    }
+
     private void RememberQuota(HttpResponseMessage response)
     {
         static string? One(HttpResponseMessage r, string name)
@@ -373,8 +390,9 @@ public sealed class ChapterDbClient
                     || (response.Headers.TryGetValues("X-RateLimit-Scope", out var scopes)
                         && scopes.Any(s => s is "day" or "month" or "file-miss")))
                 {
+                    var upgrade = await ReadUpgradeAsync(response, ct).ConfigureAwait(false);
                     response.Dispose();
-                    throw new ChapterDbLimitException(scope);
+                    throw new ChapterDbLimitException(scope, upgrade);
                 }
 
                 response.Dispose();

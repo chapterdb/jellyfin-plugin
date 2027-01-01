@@ -24,6 +24,10 @@ public sealed class RunStatus
     public List<string> Errors { get; set; } = [];
     public QuotaSnapshot? Quota { get; set; }
 
+    /// <summary>The server's upgrade offer when this run stopped at the allowance or read limit (newer servers only).
+    /// Replaced by every run, so it disappears once a run no longer hits the limit.</summary>
+    public UpgradeOffer? Upgrade { get; set; }
+
     public static string PathIn(string folder) => Path.Combine(folder, "status.json");
 
     public static RunStatus Load(string folder)
