@@ -20,8 +20,15 @@ docker create --name "$name" -p "127.0.0.1:$port:8096" "$image" >/dev/null
 docker cp "$work/plugins" "$name:/config/" >/dev/null
 docker start "$name" >/dev/null
 base="http://127.0.0.1:$port"
-for _ in $(seq 1 90); do curl -fs "$base/System/Info/Public" >/dev/null 2>&1 && break; sleep 2; done
-curl -fs "$base/System/Info/Public" >/dev/null || { docker logs "$name" | tail -50; echo "Jellyfin did not start"; exit 1; }
+# Ready means three answers in a row with a server version: while it starts, Jellyfin can answer once
+# and then go quiet again (12.4 restarts its web host after the first-start migrations).
+up() { curl -fs "$base/System/Info/Public" 2>/dev/null | grep -q '"Version"'; }
+ok=0
+for _ in $(seq 1 120); do
+  if up; then ok=$((ok + 1)); [[ $ok -ge 3 ]] && break; else ok=0; fi
+  sleep 2
+done
+[[ $ok -ge 3 ]] || { docker logs "$name" | tail -50; echo "Jellyfin did not start"; exit 1; }
 
 # First-run wizard, then an admin session.
 auth='MediaBrowser Client="smoke", Device="ci", DeviceId="cdb-smoke", Version="1.0"'
