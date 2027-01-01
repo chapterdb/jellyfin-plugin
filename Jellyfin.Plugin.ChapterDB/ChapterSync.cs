@@ -135,12 +135,14 @@ public sealed partial class ChapterSync
             {
                 status.Save(plugin.DataFolderPath);
             }
-            catch (IOException ex)
+            catch (Exception ex)
             {
                 _logger.LogWarning("ChapterDB: could not save the run status: {Message}", ex.Message);
             }
-
-            RunLock.Release();
+            finally
+            {
+                RunLock.Release(); // always, or every later run, Accept and Undo would report "busy"
+            }
         }
     }
 
@@ -277,10 +279,24 @@ public sealed partial class ChapterSync
                     Count("failed");
                     _logger.LogWarning("ChapterDB: could not process {Name}: {Message}", item.Name, ex.Message);
                 }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // Anything else (a media probe or a Jellyfin call failing) costs this item, not the run.
+                    Count("failed");
+                    _logger.LogWarning(ex, "ChapterDB: could not process {Name}", item.Name);
+                }
 
                 if (saved.Elapsed > TimeSpan.FromSeconds(30))
                 {
-                    state.Save();
+                    try
+                    {
+                        state.Save();
+                    }
+                    catch (IOException ex)
+                    {
+                        _logger.LogWarning("ChapterDB: could not save state.json yet ({Message}); trying again later", ex.Message);
+                    }
+
                     saved.Restart();
                 }
             }
@@ -333,6 +349,7 @@ public sealed partial class ChapterSync
         }
 
         var record = state.Fingerprint(id, item.Path);
+        NoteReplacedSegments(record, item);
         long durationMs = item.RunTimeTicks.Value / TicksPerMs;
         if (record.Size <= 0 || durationMs is <= 0 or > 24 * 60 * 60 * 1000)
         {
@@ -408,6 +425,7 @@ public sealed partial class ChapterSync
     {
         string id = item.Id.ToString("N");
         var record = state.Fingerprint(id, item.Path);
+        NoteReplacedSegments(record, item);
         long runtimeTicks = item.RunTimeTicks!.Value;
         if (record.Size <= 0 || runtimeTicks / TicksPerMs is <= 0 or > 24 * 60 * 60 * 1000 || record.Applied is not null)
         {
@@ -473,6 +491,17 @@ public sealed partial class ChapterSync
 
         if (!SameSegments(before, record.SkipSegments))
         {
+            _segmentsChanged.Add(item);
+        }
+    }
+
+    /// <summary>A replaced file starts a new record without the old skip markers; Jellyfin still has the old
+    /// segments stored until the providers run again for the item.</summary>
+    private void NoteReplacedSegments(FileRecord record, BaseItem item)
+    {
+        if (record.ReplacedWithSegments)
+        {
+            record.ReplacedWithSegments = false;
             _segmentsChanged.Add(item);
         }
     }

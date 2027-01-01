@@ -119,6 +119,7 @@ public sealed partial class ChapterSync
             record.Applied?.OriginalChapters ?? current.ToArray());
         record.Suggested = null;
         record.Dismissed = null;
+        record.MarkerSet = null; // the applied set's own markers take over
         record.PreviousFileChapterDigest = null;
         record.LegacyReplacement = false;
         SetSkipSegments(record, item, item.RunTimeTicks is > 0 ? SkipSegments(s.Match, item.RunTimeTicks.Value) : null);

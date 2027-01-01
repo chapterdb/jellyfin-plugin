@@ -40,6 +40,10 @@ public sealed class FileRecord
     // The last lookup returned a chapter set (and so used a unit); drives the usage estimate.
     public bool LastLookupCharged { get; set; }
 
+    // Set (not saved) when this record replaced one that had skip markers: Jellyfin must refresh them.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool ReplacedWithSegments { get; set; }
+
     // A replacement can inherit stale Jellyfin metadata from the previous file at the same item ID.
     public string? PreviousFileChapterDigest { get; set; }
     public bool LegacyReplacement { get; set; }
@@ -178,6 +182,7 @@ public sealed class PluginState
             Path = path,
             PreviousFileChapterDigest = previous?.Applied?.Digest ?? previous?.PreviousFileChapterDigest,
             LegacyReplacement = previous is { AppliedFromChapterDb: true } or { LegacyReplacement: true },
+            ReplacedWithSegments = previous?.SkipSegments is { Length: > 0 },
         };
         Files[itemId] = record;
         return record;

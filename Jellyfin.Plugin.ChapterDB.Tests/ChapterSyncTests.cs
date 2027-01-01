@@ -721,6 +721,21 @@ public sealed class ChapterSyncTests
     }
 
     [Fact]
+    public async Task AReplacedFileHasItsOldSkipSegmentsRefreshed()
+    {
+        using var run = new SyncRun();
+        run.Match();
+        await run.ProcessAsync();
+        Assert.Single(run.SegmentsChanged);
+
+        File.WriteAllBytes(run.Item.Path, new byte[56]); // a different file, same item
+        run.NotFound();
+        await run.ProcessAsync();
+        Assert.Equal(2, run.SegmentsChanged.Count);
+        Assert.Empty(SkipSegmentProvider.ToSegments(run.Item.Id, run.Record));
+    }
+
+    [Fact]
     public async Task ApproximateMarkersOnlyMatchIsNotUsed()
     {
         using var run = new SyncRun();

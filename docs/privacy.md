@@ -25,6 +25,11 @@ server's public IP address, as with any web request. ChapterDB's traffic passes 
 | Title IDs | TMDB, TVDB or AniList ID; for episodes the series IDs, season and episode numbers, and the episode's own TVDB, TMDB and IMDb IDs when Jellyfin has them | Finds chapters made for other copies of the same title. |
 | Your lookup settings | include pending sets, allow approximate matches | Decides which matches ChapterDB may return. |
 
+Which files are looked up: files with no chapters or only Jellyfin's generated ones, files with
+chapters from ChapterDB (to follow corrections), and, while **Add skip markers to files that
+have their own chapters** is on (the default), files with chapters of their own, to find their
+skip markers. Turn that option off and files with their own chapters are never looked up.
+
 A lookup does **not** send file names, folder names, paths, the movie's or episode's title
 text, your Jellyfin user names, watch history or anything about your users or devices.
 

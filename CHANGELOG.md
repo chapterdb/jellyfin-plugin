@@ -36,6 +36,13 @@ under 0.6.1, which was never published.
   option, on by default): intro, credits, recap and preview segments for that exact
   file, without touching the chapters. These lookups run after all others. An exact
   match that has only skip markers now gives segments too (it used to count as a miss).
+  **This means files with their own chapters are now looked up too** (fingerprint, size,
+  running time and title IDs, as for any lookup): once at first, then on the correction
+  schedule when ChapterDB has an answer, or on the miss backoff when it has none. Lookups that
+  find markers use a unit; those that find nothing don't. Turn the option off to keep such
+  files out of lookups entirely, as before.
+- A replaced file's old skip segments are refreshed in Jellyfin, and a failure saving the run
+  status can no longer leave the plugin "busy" until Jellyfin restarts.
 - An unreadable `state.json` is kept as `state.json.corrupt` and the backup from the
   start of the previous run is used; the problem is logged and shown on the settings
   page. Items removed from the library are forgotten after a complete run. The state
