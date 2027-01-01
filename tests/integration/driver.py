@@ -292,7 +292,7 @@ def phase_scenarios():
     ua = [k for k in stats if k.startswith("ua:")]
     result("status after run", st["Outcome"] == "completed" and st.get("ChargedLookups") == 4 and st.get("Misses") == 1,
            run={k: st.get(k) for k in ("Outcome", "Requests", "ChargedLookups", "Misses", "Counts")})
-    result("user agent names the build", len(ua) == 1 and "jellyfin-plugin-chapterdb/0.7.0." in ua[0], ua=ua)
+    result("user agent names the build", len(ua) == 1 and "jellyfin-plugin-chapterdb/0.8.0." in ua[0], ua=ua)
 
     accepted = jf("POST", f"/ChapterDB/Suggestions/{approx['Id'].replace('-', '')}/Accept")
     items = movies()

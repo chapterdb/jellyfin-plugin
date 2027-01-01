@@ -166,6 +166,7 @@ public sealed partial class ChapterSync
 
         _segmentsChanged.Clear();
         var stats = status.Counts;
+        var upgrade = new UpgradeNotice();
         void Count(string key) => stats[key] = stats.GetValueOrDefault(key) + 1;
         bool lookups = config.EnrichLibrary, sharing = config.ShareChapters;
         bool markers = lookups && config.SkipMarkersForOwnChapters;
@@ -236,6 +237,12 @@ public sealed partial class ChapterSync
                         string scope = ex is ChapterDbAuthException auth ? auth.Scope : ((ChapterDbLimitException)ex).Scope;
                         _logger.LogError("ChapterDB: {Message}", ex.Message);
                         status.AddError(ex.Message);
+                        if (upgrade.Offer((ex as ChapterDbLimitException)?.Upgrade))
+                        {
+                            status.Upgrade = upgrade.Shown;
+                            _logger.LogWarning("ChapterDB: {Upgrade}", upgrade.Shown!.Message);
+                        }
+
                         sawEverything = false;
                         if (scope == "submit")
                         {

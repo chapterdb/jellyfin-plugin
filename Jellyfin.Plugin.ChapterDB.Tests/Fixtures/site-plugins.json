@@ -1,0 +1,139 @@
+{
+  "schema": 1,
+  "updated": "2027-01-02",
+  "plugins": {
+    "jellyfin": {
+      "id": "jellyfin",
+      "name": "ChapterDB for Jellyfin",
+      "server": "Jellyfin",
+      "source": "https://github.com/chapterdb/jellyfin-plugin",
+      "license": "GPL-3.0-or-later",
+      "guid": "108c71eb-b0db-4a22-96e5-125287d8bb3c",
+      "page": "https://chapterdb.net/integrations/downloads#jellyfin",
+      "releases": [
+        {
+          "version": "0.8.0",
+          "date": "2027-01-02",
+          "prerelease": false,
+          "notes": [
+            "Update notice on the settings page when a newer release is out.",
+            "Upgrade offer when the allowance runs out.",
+            "Plans line from the server."
+          ],
+          "url": "https://github.com/chapterdb/jellyfin-plugin/releases/tag/v0.8.0",
+          "builds": [
+            {
+              "line": "12",
+              "version": "0.8.0.12",
+              "targetAbi": "12.0.0.0",
+              "servers": "Jellyfin 12.x",
+              "file": "chapterdb_0.8.0.12.zip",
+              "size": 80000,
+              "sha256": "8ac13e6c0791e6b711600e2869f8ed33eefc4b9d8004bc33c6fd0e97917194a1",
+              "md5": "dacb3af6f2798991f31391d5fae59d63",
+              "url": "https://chapterdb.net/downloads/chapterdb_0.8.0.12.zip"
+            },
+            {
+              "line": "10.11",
+              "version": "0.8.0.11",
+              "targetAbi": "10.11.0.0",
+              "servers": "Jellyfin 10.11.x",
+              "file": "chapterdb_0.8.0.11.zip",
+              "size": 80000,
+              "sha256": "46084f7a6f84a7de94448d2767488ab4c9da0c889882ec0bd48e1e92375d5248",
+              "md5": "a790eaf4a965b11bb2951d3660eee02b",
+              "url": "https://chapterdb.net/downloads/chapterdb_0.8.0.11.zip"
+            },
+            {
+              "line": "10.10",
+              "version": "0.8.0.10",
+              "targetAbi": "10.10.3.0",
+              "servers": "Jellyfin 10.10.3 \u00e2\u20ac\u201c 10.10.x",
+              "file": "chapterdb_0.8.0.10.zip",
+              "size": 80000,
+              "sha256": "ce8d135a74493ada6e424c57b97e9229fb466427a7d0c882c374f2ebfc15c9cc",
+              "md5": "92252c115c4b03171434b755e1ef28e7",
+              "url": "https://chapterdb.net/downloads/chapterdb_0.8.0.10.zip"
+            }
+          ]
+        },
+        {
+          "version": "0.7.0",
+          "date": "2027-01-01",
+          "prerelease": false,
+          "notes": [
+            "First release from the public repository."
+          ],
+          "url": "https://github.com/chapterdb/jellyfin-plugin/releases/tag/v0.7.0",
+          "builds": [
+            {
+              "line": "12",
+              "version": "0.7.0.12",
+              "targetAbi": "12.0.0.0",
+              "servers": "Jellyfin 12.x",
+              "file": "chapterdb_0.7.0.12.zip",
+              "size": 80000,
+              "sha256": "e7403b641e719ca578959ce75dae5bb73abca52a3be424fd971951f262834fdb",
+              "md5": "6c6df8216af214119dd8ab6814500115",
+              "url": "https://chapterdb.net/downloads/chapterdb_0.7.0.12.zip"
+            },
+            {
+              "line": "10.11",
+              "version": "0.7.0.11",
+              "targetAbi": "10.11.0.0",
+              "servers": "Jellyfin 10.11.x",
+              "file": "chapterdb_0.7.0.11.zip",
+              "size": 80000,
+              "sha256": "5e151f9c29785dac1fbf9a48c59e8988520a9dc0d99e83ae1a887a53b2af62f1",
+              "md5": "72b0bcaf3ffb63d7cc3c41f618cd5624",
+              "url": "https://chapterdb.net/downloads/chapterdb_0.7.0.11.zip"
+            },
+            {
+              "line": "10.10",
+              "version": "0.7.0.10",
+              "targetAbi": "10.10.3.0",
+              "servers": "Jellyfin 10.10.3 \u00e2\u20ac\u201c 10.10.x",
+              "file": "chapterdb_0.7.0.10.zip",
+              "size": 80000,
+              "sha256": "c5f3f99dbb0733efb6f5ce406d648e5a149dbd84baadb1b03255da045578ecbf",
+              "md5": "8dd1f3fb40dc2abcbbbaba5033f81ae6",
+              "url": "https://chapterdb.net/downloads/chapterdb_0.7.0.10.zip"
+            }
+          ]
+        }
+      ]
+    },
+    "emby": {
+      "id": "emby",
+      "name": "ChapterDB for Emby",
+      "server": "Emby",
+      "source": "https://github.com/chapterdb/emby-plugin",
+      "license": "MIT",
+      "page": "https://chapterdb.net/integrations/downloads#emby",
+      "releases": [
+        {
+          "version": "0.2.1",
+          "date": "2027-01-02",
+          "prerelease": true,
+          "notes": [
+            "Update notice.",
+            "Upgrade offer at the allowance limit."
+          ],
+          "url": "https://github.com/chapterdb/emby-plugin/releases/tag/v0.2.1",
+          "builds": [
+            {
+              "line": "4.8",
+              "version": "0.2.1",
+              "servers": "Emby Server 4.8.11 or newer",
+              "file": "chapterdb-emby-0.2.1.zip",
+              "size": 80000,
+              "sha256": "430aa200479575c79d32cd08250fc74cb2c1c9545bd06cb1fd2a06ff0777ada0",
+              "md5": "003ed2c249550f105760946b844afd7e",
+              "url": "https://chapterdb.net/downloads/chapterdb-emby-0.2.1.zip"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

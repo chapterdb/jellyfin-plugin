@@ -21,6 +21,7 @@ public sealed class ChapterDbController : ControllerBase
 {
     private readonly ChapterSync _sync;
     private readonly IHttpClientFactory _httpClientFactory;
+    private readonly ILogger _logger;
 
     public ChapterDbController(ILibraryManager libraryManager, IItemRepository itemRepository, IChapterManager chapterManager,
         IHttpClientFactory httpClientFactory, ILogger<ChapterDbController> logger,
@@ -28,6 +29,7 @@ public sealed class ChapterDbController : ControllerBase
         IMediaSegmentManager segmentManager)
     {
         _httpClientFactory = httpClientFactory;
+        _logger = logger;
         _sync = new ChapterSync(libraryManager, itemRepository, chapterManager, httpClientFactory, logger,
             serverConfiguration, localization, encoder, segmentManager);
     }
@@ -71,6 +73,25 @@ public sealed class ChapterDbController : ControllerBase
         var estimate = ConnectionCheck.Estimate(state.AsState(), config.CorrectionCheckDays);
         return Ok(new StatusView(RunStatus.Load(Folder), estimate, config.HasApiKey,
             string.IsNullOrWhiteSpace(config.ApiUrl) ? null : config.ApiUrl));
+    }
+
+    /// <summary>Whether chapterdb.net lists a newer release for this Jellyfin line (checked at most once an hour from
+    /// here, a plain GET of the public release index). Never fails: offline means "nothing known".</summary>
+    [HttpGet("Update")]
+    public async Task<ActionResult<UpdateView>> Update(CancellationToken ct)
+    {
+        var check = UpdateCheck.ForPlugin(_httpClientFactory, _logger)
+            ?? throw new InvalidOperationException("The ChapterDB plugin is not loaded.");
+        return Ok(await check.GetAsync(TimeSpan.FromHours(1), ct).ConfigureAwait(false));
+    }
+
+    /// <summary>The server's public plans (GET /v1/membership, no API key sent), for the settings page.</summary>
+    [HttpGet("Plans")]
+    public async Task<ActionResult<Plans>> GetPlans(CancellationToken ct)
+    {
+        string? apiUrl = Plugin.Instance?.Configuration?.ApiUrl;
+        var plans = await Plans.FetchAsync(_httpClientFactory, apiUrl ?? string.Empty, ct).ConfigureAwait(false);
+        return plans is null ? NotFound() : Ok(plans);
     }
 
     /// <summary>Replaces the saved API key, or removes it when the key is empty.</summary>

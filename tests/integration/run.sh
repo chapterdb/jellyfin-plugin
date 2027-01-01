@@ -81,7 +81,7 @@ for entry in $lines; do
   drive "$line" setup
   drive "$line" install "0.6.0.$rev"
   drive "$line" legacy-config
-  drive "$line" update "0.7.0.$rev"
+  drive "$line" update "0.8.0.$rev"
   drive "$line" upgraded-settings
   drive "$line" scenarios
   drive "$line" faults

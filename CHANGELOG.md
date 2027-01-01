@@ -1,5 +1,30 @@
 # ChapterDB plugin changelog
 
+## 0.8.0 (0.8.0.10, 0.8.0.11, 0.8.0.12)
+
+**Update notice**
+- The settings page says when a newer ChapterDB plugin is available for your Jellyfin
+  line: "Update available: ChapterDB x.y.z", what's new, and how to update (the
+  ChapterDB repository in **Dashboard → Plugins → Catalog** offers it too). The log says
+  it once per new version. The plugin reads the public release list
+  `https://chapterdb.net/downloads/plugins.json` with a plain GET (no API key, no
+  identifiers) at most once a day during a scheduled run, and when the settings page
+  opens (at most once an hour). Offline or on any error nothing happens; old versions are
+  never disabled.
+
+**Allowance**
+- **Upgrade offer when the allowance runs out.** When ChapterDB stops lookups because
+  the monthly allowance (or the read burst limit) is used up, newer servers say which
+  plan comes next. The plugin logs that once per run, for example "ChapterDB monthly
+  allowance used (500/500). Supporter gives 25,000/month for $4.99/month:
+  https://chapterdb.net/...", and the settings page's Status shows it until a run no
+  longer hits the limit. The link is only clickable when it points at chapterdb.net or
+  your ChapterDB server. Older servers: nothing changes. No extra requests and no
+  retries.
+- The settings page shows the server's plans on one line (API units a month per plan,
+  read from the server's public `GET /v1/membership` with no API key, cached for an
+  hour) with a "Compare plans" link; just the link when the server doesn't answer.
+
 ## 0.7.0 (0.7.0.10, 0.7.0.11, 0.7.0.12)
 
 First release from the standalone public repository,

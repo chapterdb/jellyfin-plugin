@@ -75,6 +75,37 @@ public sealed class RunTests
     }
 
     [Fact]
+    public async Task TheUpgradeOfferIsKeptForTheSettingsPageAndClearedByTheNextRun()
+    {
+        using var run = new LibraryRun(4);
+        const string url = "https://chapterdb.net/account/membership?choose=supporter#checkout";
+        run.Respond = (_, _) => (HttpStatusCode.TooManyRequests,
+            $$$"""{"detail": "Monthly API allowance used up", "upgrade": {"scope": "month", "used": 500, "allowance": 500, "message": "ChapterDB monthly allowance used (500/500). Supporter gives 25,000/month: {{{url}}}", "url": "{{{url}}}"}}""");
+        run.LimitScope = "month";
+        await run.RunAsync();
+        Assert.Equal("stopped", run.Status.Outcome);
+        Assert.Single(run.Requests);
+        Assert.Equal(new UpgradeOffer("ChapterDB monthly allowance used (500/500). Supporter gives 25,000/month: " + url, url), run.Status.Upgrade);
+
+        run.Respond = (_, _) => NotFound;
+        run.LimitScope = null;
+        run.Now = run.Now.AddDays(31);
+        await run.RunAsync();
+        Assert.Null(run.Status.Upgrade);
+    }
+
+    [Fact]
+    public async Task AnOldServerLimitHasNoOffer()
+    {
+        using var run = new LibraryRun(2);
+        run.Respond = (_, _) => (HttpStatusCode.TooManyRequests, """{"detail": "Monthly API allowance used up"}""");
+        run.LimitScope = "month";
+        await run.RunAsync();
+        Assert.Equal("stopped", run.Status.Outcome);
+        Assert.Null(run.Status.Upgrade);
+    }
+
+    [Fact]
     public async Task TheSameFileTwiceInARunIsLookedUpOnce()
     {
         using var run = new LibraryRun(2, sameFile: true);

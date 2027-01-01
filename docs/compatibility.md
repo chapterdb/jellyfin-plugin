@@ -6,9 +6,9 @@ names the line, and Jellyfin installs the newest build whose `targetAbi` it supp
 
 | Jellyfin | .NET | Build | Version example | Tested in CI against |
 | --- | --- | --- | --- | --- |
-| 10.10.3 – 10.10.x | 8 | `-p:JellyfinAbi=10.10` | 0.7.0.**10** | 10.10.3, 10.10 (latest) |
-| 10.11.x | 9 | `-p:JellyfinAbi=10.11` | 0.7.0.**11** | 10.11.0, 10.11 (latest) |
-| 12.x | 10 | `-p:JellyfinAbi=12` | 0.7.0.**12** | 12.0, latest |
+| 10.10.3 – 10.10.x | 8 | `-p:JellyfinAbi=10.10` | 0.8.0.**10** | 10.10.3, 10.10 (latest) |
+| 10.11.x | 9 | `-p:JellyfinAbi=10.11` | 0.8.0.**11** | 10.11.0, 10.11 (latest) |
+| 12.x | 10 | `-p:JellyfinAbi=12` | 0.8.0.**12** | 12.0, latest |
 
 Jellyfin releases before 10.10.3 are not supported.
 
