@@ -731,8 +731,12 @@ public sealed class ChapterSyncTests
         File.WriteAllBytes(run.Item.Path, new byte[56]); // a different file, same item
         run.NotFound();
         await run.ProcessAsync();
-        Assert.Equal(2, run.SegmentsChanged.Count);
+        Assert.Contains(run.Item, run.SegmentsChanged);
         Assert.Empty(SkipSegmentProvider.ToSegments(run.Item.Id, run.Record));
+
+        // Saved until a refresh succeeds, so a run that stops before refreshing doesn't lose it.
+        run.ReloadState();
+        Assert.True(run.Record.ReplacedWithSegments);
     }
 
     [Fact]

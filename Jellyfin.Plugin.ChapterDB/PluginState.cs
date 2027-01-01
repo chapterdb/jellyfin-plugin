@@ -40,8 +40,8 @@ public sealed class FileRecord
     // The last lookup returned a chapter set (and so used a unit); drives the usage estimate.
     public bool LastLookupCharged { get; set; }
 
-    // Set (not saved) when this record replaced one that had skip markers: Jellyfin must refresh them.
-    [System.Text.Json.Serialization.JsonIgnore]
+    // Set when this record replaced one that had skip markers: Jellyfin still stores the old segments.
+    // Saved, and cleared only after Jellyfin's segment providers ran for the item.
     public bool ReplacedWithSegments { get; set; }
 
     // A replacement can inherit stale Jellyfin metadata from the previous file at the same item ID.

@@ -279,11 +279,21 @@ public sealed partial class ChapterSync
                     Count("failed");
                     _logger.LogWarning("ChapterDB: could not process {Name}: {Message}", item.Name, ex.Message);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (ex is not OperationCanceledException && !ct.IsCancellationRequested)
                 {
-                    // Anything else (a media probe or a Jellyfin call failing) costs this item, not the run.
+                    // Anything else (a media probe or a Jellyfin call failing) costs this item, not the run;
+                    // the same failure on every item still stops it.
                     Count("failed");
+                    sawEverything = false;
                     _logger.LogWarning(ex, "ChapterDB: could not process {Name}", item.Name);
+                    status.AddError(ex.Message);
+                    if (++failuresInARow >= MaxConsecutiveFailures)
+                    {
+                        status.Outcome = "stopped";
+                        status.Message = $"{MaxConsecutiveFailures} items in a row failed ({ex.Message}); the run stopped.";
+                        _logger.LogError("ChapterDB: {Message}", status.Message);
+                        break;
+                    }
                 }
 
                 if (saved.Elapsed > TimeSpan.FromSeconds(30))
@@ -318,7 +328,21 @@ public sealed partial class ChapterSync
 
         state.Save();
         progress.Report(100);
-        await RefreshChangedSegmentsAsync(ct).ConfigureAwait(false);
+        var refreshed = await RefreshChangedSegmentsAsync(ct).ConfigureAwait(false);
+        bool cleared = false;
+        foreach (var item in refreshed)
+        {
+            if (state.Files.TryGetValue(item.Id.ToString("N"), out var r) && r.ReplacedWithSegments)
+            {
+                r.ReplacedWithSegments = false;
+                cleared = true;
+            }
+        }
+
+        if (cleared)
+        {
+            state.Save();
+        }
         if (status.Outcome == "running")
         {
             status.Outcome = "completed";
@@ -499,10 +523,9 @@ public sealed partial class ChapterSync
     /// segments stored until the providers run again for the item.</summary>
     private void NoteReplacedSegments(FileRecord record, BaseItem item)
     {
-        if (record.ReplacedWithSegments)
+        if (record.ReplacedWithSegments && !_segmentsChanged.Contains(item))
         {
-            record.ReplacedWithSegments = false;
-            _segmentsChanged.Add(item);
+            _segmentsChanged.Add(item); // cleared after the refresh succeeds (RunLockedAsync)
         }
     }
 
@@ -762,18 +785,22 @@ public sealed partial class ChapterSync
     /// <summary>Jellyfin keeps stored media segments until a provider run overwrites them, so a retracted, rejected
     /// or changed ChapterDB set must re-run the providers for that item; otherwise stale skip buttons remain.
     /// Runs after state.json is saved, because the provider reads it.</summary>
-    private async Task RefreshChangedSegmentsAsync(CancellationToken ct)
+    private async Task<List<BaseItem>> RefreshChangedSegmentsAsync(CancellationToken ct)
     {
+        var done = new List<BaseItem>();
         if (_refreshSegments is null)
         {
-            return;
+            done.AddRange(_segmentsChanged.Distinct());
+            _segmentsChanged.Clear();
+            return done;
         }
 
-        foreach (var item in _segmentsChanged)
+        foreach (var item in _segmentsChanged.Distinct().ToList())
         {
             try
             {
                 await _refreshSegments(item, ct).ConfigureAwait(false);
+                done.Add(item);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -782,6 +809,7 @@ public sealed partial class ChapterSync
         }
 
         _segmentsChanged.Clear();
+        return done;
     }
 
     /// <summary>How long an unchanged file waits before it is looked up again: after an answer (a match,

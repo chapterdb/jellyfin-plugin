@@ -144,6 +144,31 @@ public sealed class RunTests
     }
 
     [Fact]
+    public async Task AReplacedFilesPendingSegmentRefreshIsClearedOnceDone()
+    {
+        using var run = new LibraryRun(1);
+        run.Respond = (_, _) => ExactMatch;
+        await run.RunAsync();
+        File.AppendAllText(run.Items[0].Path!, "replaced");
+        run.Respond = (_, _) => NotFound;
+        run.Now += TimeSpan.FromDays(1);
+        await run.RunAsync();
+        var record = PluginState.Load(run.Folder).Files.Single().Value;
+        Assert.False(record.ReplacedWithSegments);
+        Assert.Null(record.SkipSegments);
+    }
+
+    [Fact]
+    public async Task AFailureOnEveryItemStopsTheRun()
+    {
+        using var run = new LibraryRun(12);
+        run.Respond = (_, _) => throw new InvalidOperationException("synthetic Jellyfin failure");
+        await run.RunAsync();
+        Assert.Equal("stopped", run.Status.Outcome);
+        Assert.Equal(ChapterSync.MaxConsecutiveFailures, run.Status.Counts["failed"]);
+    }
+
+    [Fact]
     public async Task StatusHoldsCountsAndQuotaButNeitherKeyNorPaths()
     {
         using var run = new LibraryRun(2);
