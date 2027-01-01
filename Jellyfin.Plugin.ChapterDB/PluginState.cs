@@ -182,7 +182,8 @@ public sealed class PluginState
             Path = path,
             PreviousFileChapterDigest = previous?.Applied?.Digest ?? previous?.PreviousFileChapterDigest,
             LegacyReplacement = previous is { AppliedFromChapterDb: true } or { LegacyReplacement: true },
-            ReplacedWithSegments = previous?.SkipSegments is { Length: > 0 },
+            // Still pending if the file is replaced again before the last refresh succeeded.
+            ReplacedWithSegments = previous is { SkipSegments.Length: > 0 } or { ReplacedWithSegments: true },
         };
         Files[itemId] = record;
         return record;

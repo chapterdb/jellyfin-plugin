@@ -173,6 +173,11 @@ public sealed class RunTests
         Assert.Single(run.Refreshed);
         Assert.True(PluginState.Load(run.Folder).Files.Single().Value.ReplacedWithSegments);
 
+        File.AppendAllText(run.Items[0].Path!, "replaced again"); // before the refresh ever worked
+        run.Now += TimeSpan.FromDays(1);
+        await run.RunAsync();
+        Assert.True(PluginState.Load(run.Folder).Files.Single().Value.ReplacedWithSegments);
+
         run.RefreshFails = false;
         run.Refreshed.Clear();
         run.Now += TimeSpan.FromDays(1);
