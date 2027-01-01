@@ -24,7 +24,7 @@ jobs:
         image: ["jellyfin/jellyfin:latest", "jellyfin/jellyfin:unstable"]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: dist
           path: dist
