@@ -1,0 +1,42 @@
+<Project>
+  <!--
+    One source tree, one build per Jellyfin server line. Each line ships its own .NET runtime and
+    a changed plugin API, so a DLL built for one line does not load on the next.
+      dotnet build -p:JellyfinAbi=10.10   (default)  net8.0,  Jellyfin 10.10.3+
+      dotnet build -p:JellyfinAbi=10.11              net9.0,  Jellyfin 10.11.0+
+      dotnet build -p:JellyfinAbi=12                 net10.0, Jellyfin 12.0.0+
+    The fourth version number names the line (0.6.0.10, 0.6.0.11, 0.6.0.12), so a server that can
+    load several builds always picks the newest one it supports from the repository manifest.
+  -->
+  <PropertyGroup>
+    <PluginVersion>0.6.1</PluginVersion>
+    <JellyfinAbi Condition="'$(JellyfinAbi)' == ''">10.10</JellyfinAbi>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(JellyfinAbi)' == '10.10'">
+    <TargetFramework>net8.0</TargetFramework>
+    <JellyfinPackageVersion>10.10.3</JellyfinPackageVersion>
+    <PluginRevision>10</PluginRevision>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(JellyfinAbi)' == '10.11'">
+    <TargetFramework>net9.0</TargetFramework>
+    <JellyfinPackageVersion>10.11.0</JellyfinPackageVersion>
+    <PluginRevision>11</PluginRevision>
+    <DefineConstants>$(DefineConstants);JELLYFIN_10_11_OR_NEWER</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(JellyfinAbi)' == '12'">
+    <TargetFramework>net10.0</TargetFramework>
+    <JellyfinPackageVersion>12.0.0</JellyfinPackageVersion>
+    <PluginRevision>12</PluginRevision>
+    <DefineConstants>$(DefineConstants);JELLYFIN_10_11_OR_NEWER;JELLYFIN_12_OR_NEWER</DefineConstants>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <AssemblyVersion>$(PluginVersion).$(PluginRevision)</AssemblyVersion>
+    <FileVersion>$(PluginVersion).$(PluginRevision)</FileVersion>
+  </PropertyGroup>
+
+  <Target Name="CheckJellyfinAbi" BeforeTargets="Restore;Build">
+    <Error Condition="'$(PluginRevision)' == ''" Text="Unknown JellyfinAbi '$(JellyfinAbi)'. Use 10.10, 10.11 or 12." />
+  </Target>
+</Project>

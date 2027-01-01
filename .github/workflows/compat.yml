@@ -1,0 +1,32 @@
+# Weekly: does the current plugin still load in Jellyfin's newest stable and unstable builds?
+# A failure here means a Jellyfin change needs a plugin update before users hit it.
+name: Jellyfin compatibility
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    uses: ./.github/workflows/ci.yml
+
+  newest:
+    name: Loads in ${{ matrix.image }}
+    needs: build
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["jellyfin/jellyfin:latest", "jellyfin/jellyfin:unstable"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - name: Smoke test (newest plugin build)
+        run: tests/smoke/jellyfin-smoke.sh "$(printf '%s\n' dist/chapterdb_*.zip | sort -V | tail -1)" "${{ matrix.image }}"

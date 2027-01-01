@@ -1,0 +1,38 @@
+name: Bug report
+description: Something in the plugin doesn't work
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Wrong or missing chapters for a title? Please report those on chapterdb.net: this repository is for the plugin itself.
+        **Never paste your API key.**
+  - type: input
+    id: plugin
+    attributes: { label: Plugin version, description: "Dashboard → Plugins (e.g. 0.6.1.12)" }
+    validations: { required: true }
+  - type: input
+    id: jellyfin
+    attributes: { label: Jellyfin version, description: "e.g. 10.11.11" }
+    validations: { required: true }
+  - type: dropdown
+    id: install
+    attributes:
+      label: How Jellyfin is installed
+      options: [Docker, Debian/Ubuntu package, Windows, macOS, Other]
+    validations: { required: true }
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Synchronization mode
+      options: [Enrich library only, Contribute only, Contribute and enrich]
+  - type: textarea
+    id: what
+    attributes: { label: What happened, description: What you expected, and what happened instead }
+    validations: { required: true }
+  - type: textarea
+    id: log
+    attributes:
+      label: Log lines
+      description: "Dashboard → Logs: the lines containing ChapterDB, including the 'finished' summary. Remove your API key."
+      render: text

@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Unit tests (Jellyfin ${{ matrix.abi }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { abi: "10.10", dotnet: "8.0.x" }
+          - { abi: "10.11", dotnet: "9.0.x" }
+          - { abi: "12", dotnet: "10.0.x" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ matrix.dotnet }}
+      - name: Test
+        run: dotnet test Jellyfin.Plugin.ChapterDB.Tests/Jellyfin.Plugin.ChapterDB.Tests.csproj -c Release -p:JellyfinAbi=${{ matrix.abi }} --logger "trx;LogFileName=results.trx"
+      - name: Build plugin
+        run: |
+          dotnet publish Jellyfin.Plugin.ChapterDB/Jellyfin.Plugin.ChapterDB.csproj -c Release -p:JellyfinAbi=${{ matrix.abi }} -o publish
+          mkdir -p bin/${{ matrix.abi }} && cp publish/Jellyfin.Plugin.ChapterDB.dll bin/${{ matrix.abi }}/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dll-${{ matrix.abi }}
+          path: bin/${{ matrix.abi }}/Jellyfin.Plugin.ChapterDB.dll
+          if-no-files-found: error
+
+  package:
+    name: Package
+    needs: test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dll-*
+      - name: Build ZIPs
+        run: |
+          for abi in 10.10 10.11 12; do mkdir -p bin/$abi && mv dll-$abi/Jellyfin.Plugin.ChapterDB.dll bin/$abi/; done
+          SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) python3 scripts/package.py --bin bin --out dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  jellyfin:
+    name: Loads in Jellyfin ${{ matrix.image }}
+    needs: package
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest and newest release of each supported line.
+          - { image: "jellyfin/jellyfin:10.10.3", abi: "10" }
+          - { image: "jellyfin/jellyfin:10.10.7", abi: "10" }
+          - { image: "jellyfin/jellyfin:10.11.0", abi: "11" }
+          - { image: "jellyfin/jellyfin:10.11", abi: "11" }
+          - { image: "jellyfin/jellyfin:12.0", abi: "12" }
+          - { image: "jellyfin/jellyfin:latest", abi: "12" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - name: Smoke test
+        run: tests/smoke/jellyfin-smoke.sh dist/chapterdb_*.${{ matrix.abi }}.zip "${{ matrix.image }}"

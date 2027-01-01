@@ -1,0 +1,160 @@
+{
+ "description": "Expected release labels derived from file paths (synthetic examples). Every ChapterDB client must produce exactly these. Only the labels are ever sent, never the path.",
+ "cases": [
+  {
+   "path": "/movies/Example Film (2004)/Example.Film.2004.BluRay.1080p.x264.AAC.5.1.-.GROUP.mkv",
+   "source": "bluray",
+   "edition": null
+  },
+  {
+   "path": "/movies/Example Film (2018)/Example Film 2018 REPACK UHD BluRay 1080p DDP 5 1 DoVi HDR10 x265-GROUP.mkv",
+   "source": "uhd-bluray",
+   "edition": null
+  },
+  {
+   "path": "/movies/Example Film (1978)/Example Film (1978) 1080p BrRip x264 -GROUP.mp4",
+   "source": "bluray",
+   "edition": null
+  },
+  {
+   "path": "/movies/Example Film (2026)/Example.Film.2026.720p.WEB-DL.x264.Eng.GR⭐.mkv",
+   "source": "web-dl",
+   "edition": null
+  },
+  {
+   "path": "/movies/Example Film (2026)/Example.Film.2026.1080p.WEBRip.AAC5.1.10bits.x265-GROUP.mkv",
+   "source": "webrip",
+   "edition": null
+  },
+  {
+   "path": "/movies/Example Film (2026)/Example Film 2026 1080P AMZN WEB-DL DDP5.1. X265 GROUP.mkv",
+   "source": "web-dl",
+   "edition": null
+  },
+  {
+   "path": "/movies/Example Film (2026)/Example Film 2026 1080p web GROUP.mp4",
+   "source": "web-dl",
+   "edition": null
+  },
+  {
+   "path": "/movies/Example Film (2026)/Example.Film.2026.1080p.DCPRIP.HEVC.x265.GROUP.mkv",
+   "source": null,
+   "edition": null
+  },
+  {
+   "path": "/movies/Example Film (1973)/Example Film 1973 DC PROPER 1080p BluRay H264 AAC 88.mp4",
+   "source": "bluray",
+   "edition": "Director's Cut"
+  },
+  {
+   "path": "/movies/Example Film (1996)/Example Film 1996 DC 1080p BluRay x265-GROUP.mp4",
+   "source": "bluray",
+   "edition": "Director's Cut"
+  },
+  {
+   "path": "/movies/Example Family (1991)/Example Family 1991 Extended 1080P BluRay HEVC x265 5.1 GROUP.mkv",
+   "source": "bluray",
+   "edition": "Extended"
+  },
+  {
+   "path": "/movies/Example Film (1999)/Example Film 1999 Unrated REPACK UHD BluRay 1080p DDP 5 1 DoVi HDR10 x265-S.mkv",
+   "source": "uhd-bluray",
+   "edition": "Unrated"
+  },
+  {
+   "path": "/movies/Example Film (2005)/Example Film 2005 Unrated PROPER UHD BluRay 1080p DDP 5 1 DoVi HDR10 x265-SM.mkv",
+   "source": "uhd-bluray",
+   "edition": "Unrated"
+  },
+  {
+   "path": "/movies/Example Film (1995)/Example Film 1995 REMASTERED 1080p BluRay HEVC x265 5 1 GROUP.mkv",
+   "source": "bluray",
+   "edition": null
+  },
+  {
+   "path": "/movies/Example Film (2026)/Example Film (2026) [1080p] [BluRay] [5.1] [GROUP].mp4",
+   "source": "bluray",
+   "edition": null
+  },
+  {
+   "path": "/movies/Example Others (2001)/Example Others (2001) [REPACK] [1080p] [BluRay] [5.1] [GROUP].mp4",
+   "source": "bluray",
+   "edition": null
+  },
+  {
+   "path": "/movies/Blade Runner (1982)/Blade Runner (1982) {edition-Final Cut} [Remux-2160p].mkv",
+   "source": "uhd-bluray",
+   "edition": "Final Cut"
+  },
+  {
+   "path": "/movies/Aliens (1986)/Aliens (1986) {edition-Special Edition}.mkv",
+   "source": null,
+   "edition": "Special Edition"
+  },
+  {
+   "path": "/movies/Kingdom of Heaven (2005) [Bluray-1080p]/Kingdom of Heaven (2005) Directors Cut.mkv",
+   "source": "bluray",
+   "edition": "Director's Cut"
+  },
+  {
+   "path": "/movies/Avatar (2009)/Avatar.2009.Extended.Collectors.Edition.2160p.UHD.BluRay.REMUX.mkv",
+   "source": "uhd-bluray",
+   "edition": "Extended"
+  },
+  {
+   "path": "/movies/Washington DC (2010)/Washington DC (2010) 1080p HDTV.mkv",
+   "source": "tv",
+   "edition": null
+  },
+  {
+   "path": "/movies/2001 A Space Odyssey (1968)/2001.A.Space.Odyssey.1968.1080p.BluRay.mkv",
+   "source": "bluray",
+   "edition": null
+  },
+  {
+   "path": "/movies/Dune (2021)/Dune.2021.IMAX.2160p.WEB-DL.DDP5.1.Atmos.mkv",
+   "source": "web-dl",
+   "edition": "IMAX"
+  },
+  {
+   "path": "/movies/Alien (1979)/Alien.1979.Theatrical.DVDRip.XviD.avi",
+   "source": "dvd",
+   "edition": "Theatrical"
+  },
+  {
+   "path": "/movies/Heat (1995)/Heat (1995).mkv",
+   "source": null,
+   "edition": null
+  },
+  {
+   "path": "/tv/Firefly/Season 01/Firefly - S01E01 - Serenity [Bluray-1080p].mkv",
+   "source": "bluray",
+   "edition": null
+  },
+  {
+   "path": "/tv/The Office (US)/Season 02/The.Office.US.S02E01.1080p.NF.WEBRip.x264.mkv",
+   "source": "webrip",
+   "edition": null
+  },
+  {
+   "path": "/tv/Show/Season 1/Show.S01E01.720p.HDTV.x264.mkv",
+   "source": "tv",
+   "edition": null
+  },
+  {
+   "path": "/tv/Show/Season 1/Show S01E02 DSNP WEB.mkv",
+   "source": "web-dl",
+   "edition": null
+  },
+  {
+   "path": "/tv/Uncut Gems Show/Season 1/Uncut Gems Show S01E01.mkv",
+   "source": null,
+   "edition": null
+  },
+  {
+   "path": "C:\\Media\\Movies\\Se7en (1995)\\Se7en.1995.Remastered.1080p.BluRay.x264.mkv",
+   "source": "bluray",
+   "edition": null
+  }
+ ]
+}

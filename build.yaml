@@ -1,0 +1,19 @@
+# Plugin metadata in the jellyfin-plugin-template format, for tooling that reads it
+# (for example JPRM, which Jellyfin's own plugin repository uses). Releases in this repository
+# are built by scripts/package.py, which reads the same values from JellyfinTarget.props.
+name: "ChapterDB"
+guid: "108c71eb-b0db-4a22-96e5-125287d8bb3c"
+version: "0.6.1.12"
+targetAbi: "12.0.0.0"
+framework: "net10.0"
+owner: "ChapterDB"
+category: "Metadata"
+overview: "Chapters and skip markers for your library from ChapterDB."
+description: >
+  Fills in missing chapters from ChapterDB for files that have none, matched to your exact
+  copy. Intro, recap, credits and preview markers become skip segments. Can also share the
+  chapters in your files (off by default). Needs a free ChapterDB account and API key.
+artifacts:
+  - "Jellyfin.Plugin.ChapterDB.dll"
+changelog: >
+  See CHANGELOG.md.

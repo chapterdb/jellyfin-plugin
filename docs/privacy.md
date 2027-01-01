@@ -1,0 +1,71 @@
+# Privacy
+
+This page lists exactly what the plugin sends, what it stores on your server, and where to find
+what ChapterDB keeps. The plugin is open source, so you can check every line.
+
+## Where the plugin connects
+
+The plugin connects **only** to the ChapterDB URL you enter, and only for lookups and (if you
+turned sharing on) submissions. It makes no other network requests: no telemetry, no
+analytics, no update checks of its own. Jellyfin checks for plugin updates through the
+repository you added. The plugin refuses HTTP redirects, so your API key can't be forwarded
+to another host.
+
+Every request carries your **API key** (header `X-API-Key`), a `User-Agent` naming the plugin
+version, and a header saying which match features the plugin understands. ChapterDB sees your
+server's public IP address, as with any web request. ChapterDB's traffic passes through Cloudflare.
+
+## For each lookup (`POST /v1/match`)
+
+| Field | Example | Why |
+| --- | --- | --- |
+| File fingerprint | `8e245d9679d31e12` | Finds chapters for your exact file. An OpenSubtitles-style hash of the file size and the first and last 64 KiB. It can't be used to rebuild the file. |
+| File size and running time | `1468006400`, `5421000` ms | Confirms the match and finds copies with the same running time. |
+| Title IDs | TMDB, TVDB or AniList ID; for episodes the series IDs, season and episode numbers, and the episode's own TVDB, TMDB and IMDb IDs when Jellyfin has them | Finds chapters made for other copies of the same title. |
+| Your lookup settings | include pending sets, allow approximate matches | Decides which matches ChapterDB may return. |
+
+A lookup does **not** send file names, folder names, paths, the movie's or episode's title
+text, your Jellyfin user names, watch history or anything about your users or devices.
+
+Lookups do tell ChapterDB which titles are on your server, through the IDs and fingerprints.
+ChapterDB's [Privacy Policy](https://chapterdb.net/legal/privacy) (section *Media server
+lookups*) describes what it keeps: for each file, the last match it served your account
+(fingerprint and chapter set), so chapters it gave you aren't counted as new evidence when they
+come back. It also keeps usage counters for your allowance and aggregate match statistics.
+Aggregate statistics identify files only by a keyed hash, with no account attached.
+
+## When sharing is on
+
+In a contribute mode, the plugin also submits, for each eligible file:
+
+| Field | Example |
+| --- | --- |
+| Chapter start times and names | `00:00 Opening`, `04:12 The Heist` |
+| File fingerprint, size and running time | as above |
+| Title IDs, season and episode | as above |
+| For movies: the title and year as Jellyfin has them | `Heat`, `1995` |
+| Source and edition labels derived from the file name | `bluray`, `Extended` |
+| Where the chapters came from | `embedded` (the file's own chapter track) |
+
+Only the derived labels leave your server, never the file name itself. For example,
+`Heat (1995) Extended 1080p BluRay.mkv` is sent as `source: bluray`, `edition: Extended`.
+Chapters the plugin got from ChapterDB are never sent back. Submissions are linked to your
+ChapterDB account. The Privacy Policy section *Contributions and community activity* explains
+what ChapterDB stores and shows about them.
+
+## What the plugin stores on your server
+
+| File | Contents |
+| --- | --- |
+| `plugins/configurations/Jellyfin.Plugin.ChapterDB.xml` | Settings, **including the API key in plain text**, like other Jellyfin plugin settings. Anyone with administrator access to Jellyfin, or read access to its config folder, can see it. |
+| `plugins/Jellyfin.Plugin.ChapterDB/state.json` | Per Jellyfin item: file path, size, modification time and fingerprint; the chapter set it applied and the chapters it replaced; skip markers; pending suggestions; last check time; a hash of what was shared. |
+
+Only Jellyfin administrators can open the plugin page and its Suggestions and Undo actions.
+
+## Your choices
+
+- Keep sharing off (the default) and the plugin only reads from ChapterDB.
+- Use **Contribute only** to share without making lookups.
+- Remove the API key or uninstall the plugin to stop all requests.
+- Ask ChapterDB for a copy of your data or to delete your account:
+  [chapterdb.net/legal](https://chapterdb.net/legal).

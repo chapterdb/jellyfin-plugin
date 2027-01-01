@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Wrong or missing chapters for a title
+    url: https://chapterdb.net
+    about: Chapter data is corrected on ChapterDB itself.
+  - name: ChapterDB account, API key or allowance
+    url: https://chapterdb.net/legal/contact
+    about: Questions about your ChapterDB account go to ChapterDB.
+  - name: Security problem
+    url: https://github.com/OWNER/REPO/security/advisories/new
+    about: Please report vulnerabilities privately.

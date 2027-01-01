@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <Import Project="..\JellyfinTarget.props" />
+
+  <PropertyGroup>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+    <!-- The plugin excludes these at runtime (Jellyfin provides them); tests need them. -->
+    <PackageReference Include="Jellyfin.Controller" Version="$(JellyfinPackageVersion)" />
+    <PackageReference Include="Jellyfin.Model" Version="$(JellyfinPackageVersion)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The same per-version namespaces as the plugin. -->
+    <Compile Include="..\Jellyfin.Plugin.ChapterDB\JellyfinCompat.cs" Link="JellyfinCompat.cs" />
+    <ProjectReference Include="..\Jellyfin.Plugin.ChapterDB\Jellyfin.Plugin.ChapterDB.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The same cases every ChapterDB client is tested against. -->
+    <None Include="Fixtures\release-labels.json" Link="release-labels.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>
